@@ -1,0 +1,271 @@
+import tkinter as tk
+from tkinter import font
+
+from .theme import BORDER, DIM, GOLD, MUTED, SUNKEN, SURFACE, TEXT
+
+
+def rounded_box(canvas, left, top, right, bottom, radius=3, **options):
+    radius = max(0, min(radius, (right - left) / 2, (bottom - top) / 2))
+    options.setdefault("outline", "")
+    return canvas.create_polygon(
+        left, top + radius, left, top + radius, left, top, left + radius, top,
+        left + radius, top, right - radius, top, right - radius, top, right, top,
+        right, top + radius, right, top + radius, right, bottom - radius, right, bottom - radius,
+        right, bottom, right - radius, bottom, right - radius, bottom,
+        left + radius, bottom, left + radius, bottom, left, bottom, left, bottom - radius,
+        left, bottom - radius, smooth=True, splinesteps=8, **options,
+    )
+
+
+def blend(start, end, ratio):
+    first = bytes.fromhex(start[1:])
+    last = bytes.fromhex(end[1:])
+    return "#" + bytes(round(a + (b - a) * ratio) for a, b in zip(first, last)).hex()
+
+
+def tracked_width(typeface, text, spacing):
+    return sum(typeface.measure(letter) for letter in text) + max(0, len(text) - 1) * spacing
+
+
+def tracked_text(canvas, x, y, text, typeface, spacing, color):
+    for letter in text:
+        canvas.create_text(x, y, text=letter, font=typeface, anchor="w", fill=color)
+        x += typeface.measure(letter) + spacing
+
+
+class GameButton(tk.Canvas):
+    def __init__(self, parent, text, command, *, primary=False, image=None, background=SURFACE, width=0):
+        super().__init__(parent, height=35, background=background, borderwidth=0, highlightthickness=0, takefocus=True)
+        self.command = command
+        self.primary = primary
+        self.image = image
+        self.minimum_width = width
+        self.font = font.Font(root=parent, family="Montserrat", size=-14, weight="bold")
+        self.enabled = True
+        self.hover = False
+        self.pressed = False
+        self.set_label(text)
+        self.bind("<Configure>", self.draw)
+        self.bind("<FocusIn>", self.draw)
+        self.bind("<FocusOut>", self.draw)
+        self.bind("<Enter>", self.enter)
+        self.bind("<Leave>", self.leave)
+        self.bind("<ButtonPress-1>", self.press)
+        self.bind("<ButtonRelease-1>", self.release)
+        self.bind("<Return>", self.keyboard)
+        self.bind("<space>", self.keyboard)
+
+    def set_label(self, text, *, primary=None):
+        self.text = text.upper()
+        if primary is not None:
+            self.primary = primary
+        self.label_width = tracked_width(self.font, self.text, 1)
+        image_width = self.image.width() + (7 if text else 0) if self.image else 0
+        self.configure(width=max(self.minimum_width, int(self.label_width + image_width + 25)))
+        self.draw()
+
+    def set_enabled(self, enabled):
+        self.enabled = enabled
+        self.configure(cursor="hand2" if enabled else "", takefocus=enabled)
+        self.draw()
+
+    def enter(self, _event):
+        self.hover = True
+        self.configure(cursor="hand2" if self.enabled else "")
+        self.draw()
+
+    def leave(self, _event):
+        self.hover = False
+        self.draw()
+
+    def press(self, _event):
+        if self.enabled:
+            self.pressed = True
+            self.focus_set()
+            self.draw()
+
+    def release(self, event):
+        pressed = self.pressed
+        self.pressed = False
+        self.draw()
+        if pressed and 0 <= event.x < self.winfo_width() and 0 <= event.y < self.winfo_height():
+            return self.invoke()
+
+    def keyboard(self, _event):
+        self.invoke()
+        return "break"
+
+    def invoke(self):
+        if self.enabled:
+            return self.command()
+
+    def draw(self, _event=None):
+        self.delete("all")
+        width, height = self.winfo_width(), self.winfo_height()
+        if width < 5 or height < 5:
+            return
+        light, dark, edge, label = (
+            ("#af8452", "#976936", "#c5a176", "#ffffff") if self.primary
+            else ("#52504f", "#41403f", "#716b67", "#dddddd")
+        )
+        if not self.enabled:
+            light, dark, edge, label = "#433d38", "#3b3632", "#4c4540", DIM
+        elif self.pressed:
+            light, dark = dark, blend(dark, "#211710", .22)
+        elif self.hover:
+            light, dark = blend(light, "#ffe4be", .13), blend(dark, "#ffe4be", .10)
+        if self.enabled and self.focus_get() == self:
+            edge = GOLD if self.primary else "#bbafa6"
+
+        rounded_box(self, 1, 3, width - 1, height - 1, fill="#131110")
+        rounded_box(self, 1, 1, width - 1, height - 3, fill=edge)
+        for y in range(2, height - 4):
+            corner = 1 if y in (2, height - 5) else 0
+            color = blend(light, dark, (y - 2) / max(1, height - 6))
+            self.create_line(2 + corner, y, width - 2 - corner, y, fill=color)
+        middle = (height - 2) // 2
+        x = (width - self.label_width) / 2
+        if self.image:
+            image_width = self.image.width()
+            gap = 7 if self.text else 0
+            x -= (image_width + gap) / 2
+            self.create_image(x, middle, anchor="w", image=self.image)
+            x += image_width + gap
+        tracked_text(self, x, middle + 1, self.text, self.font, 1, "#201814")
+        tracked_text(self, x, middle, self.text, self.font, 1, label)
+
+
+class Tabs(tk.Canvas):
+    def __init__(self, parent, labels, select):
+        super().__init__(parent, height=44, background="#252323", borderwidth=0, highlightthickness=0, takefocus=True)
+        self.labels = tuple(labels)
+        self.select = select
+        self.active = self.labels[0]
+        self.hover = None
+        self.font = font.Font(root=parent, family="Montserrat Medium", size=-14)
+        self.widths = [tracked_width(self.font, label.upper(), 1.5) + 52 for label in self.labels]
+        self.bind("<Configure>", self.draw)
+        self.bind("<Motion>", self.move)
+        self.bind("<Leave>", self.leave)
+        self.bind("<Button-1>", self.click)
+        self.bind("<Left>", lambda _: self.step(-1))
+        self.bind("<Right>", lambda _: self.step(1))
+        self.bind("<FocusIn>", self.draw)
+        self.bind("<FocusOut>", self.draw)
+
+    def set_active(self, label):
+        self.active = label
+        self.draw()
+
+    def slots(self):
+        left = (self.winfo_width() - sum(self.widths)) / 2
+        for label, width in zip(self.labels, self.widths):
+            yield label, left, left + width
+            left += width
+
+    def at(self, x):
+        return next((label for label, left, right in self.slots() if left <= x < right), None)
+
+    def move(self, event):
+        hover = self.at(event.x)
+        if hover == self.hover:
+            return
+        self.hover = hover
+        self.configure(cursor="hand2" if self.hover else "")
+        self.draw()
+
+    def leave(self, _event):
+        self.hover = None
+        self.draw()
+
+    def click(self, event):
+        label = self.at(event.x)
+        if label:
+            self.focus_set()
+            self.select(label)
+
+    def step(self, delta):
+        self.select(self.labels[(self.labels.index(self.active) + delta) % len(self.labels)])
+        return "break"
+
+    def draw(self, _event=None):
+        self.delete("all")
+        width, height = self.winfo_width(), self.winfo_height()
+        if width < 5 or height < 5:
+            return
+        for y in range(2, height - 1, 3):
+            self.create_line(0, y, width, y, fill="#272525")
+        baseline = height - 1
+        self.create_line(0, baseline, width, baseline, fill="#585455")
+        for label, left, right in self.slots():
+            text = label.upper()
+            color = "#B5B1B3"
+            if label == self.active:
+                color = "#FFCE85"
+                for distance in range(6, 0, -1):
+                    alpha = .20 * (1 - distance / 7)
+                    self.create_line(left + distance * 3, baseline - distance, right - distance * 3,
+                                     baseline - distance, fill=blend("#252323", color, alpha))
+                self.create_line(left, baseline, right, baseline, fill=color)
+            elif label == self.hover:
+                color = "#E8C59B"
+                self.create_line(left, baseline, right, baseline, fill="#AA8868")
+            tracked_text(self, left + 26, (height - 2) // 2, text, self.font, 1.5, color)
+
+
+class SearchBox(tk.Canvas):
+    def __init__(self, parent, variable, *, width=282):
+        super().__init__(parent, width=width, height=34, background=SURFACE, borderwidth=0, highlightthickness=0)
+        self.variable = variable
+        self.hover = False
+        self.entry = tk.Entry(
+            self, textvariable=variable, background=SUNKEN, foreground=TEXT, insertbackground=TEXT,
+            selectbackground="#644b37", relief="flat", borderwidth=0, highlightthickness=0,
+            font="TkDefaultFont",
+        )
+        self.entry.place(x=31, y=4, relwidth=1, width=-60, height=26)
+        self.placeholder = tk.Label(
+            self, text="Rechercher...", background=SUNKEN, foreground="#8e8786", borderwidth=0, anchor="w",
+        )
+        self.placeholder.bind("<Button-1>", lambda _: self.entry.focus_set())
+        self.entry.bind("<FocusIn>", self.draw)
+        self.entry.bind("<FocusOut>", self.draw)
+        self.entry.bind("<Escape>", lambda _: self.clear())
+        self.bind("<Configure>", self.draw)
+        self.bind("<Button-1>", self.click)
+        self.bind("<Enter>", lambda _: self.set_hover(True))
+        self.bind("<Leave>", lambda _: self.set_hover(False))
+        self.variable.trace_add("write", self.draw)
+
+    def set_hover(self, hover):
+        self.hover = hover
+        self.draw()
+
+    def clear(self):
+        self.variable.set("")
+        self.entry.focus_set()
+        return "break"
+
+    def click(self, event):
+        if self.variable.get() and event.x >= self.winfo_width() - 28:
+            return self.clear()
+        self.entry.focus_set()
+
+    def draw(self, *_):
+        self.delete("all")
+        width, height = self.winfo_width(), self.winfo_height()
+        if width < 5 or height < 5:
+            return
+        focused = self.focus_get() == self.entry
+        edge = "#aaa09e" if focused else "#766b67" if self.hover else BORDER
+        rounded_box(self, 1, 1, width - 1, height - 1, fill=SUNKEN, outline=edge)
+        self.create_oval(12, 10, 21, 19, outline="#a59e9e", width=2)
+        self.create_line(20, 18, 24, 22, fill="#a59e9e", width=2, capstyle="round")
+        if self.variable.get():
+            x = width - 16
+            self.create_line(x - 4, 13, x + 4, 21, fill=MUTED, width=1.5)
+            self.create_line(x + 4, 13, x - 4, 21, fill=MUTED, width=1.5)
+        if not focused and not self.variable.get():
+            self.placeholder.place(x=31, y=4, height=26)
+        else:
+            self.placeholder.place_forget()

@@ -3,14 +3,14 @@ import unittest
 from decimal import Decimal
 from pathlib import Path
 
-from dofus_prix.model import Recipe, Store, craft_cost, format_amount, parse_amount, purchase
+from dofus_prix.model import Recipe, ServerHasPrices, Store, craft_cost, format_amount, parse_amount, purchase
 
 
 class PricesTest(unittest.TestCase):
     def test_numeric_display_leaves_room_for_the_currency_symbol(self):
         self.assertEqual(format_amount(19_750), "19\u202f750")
         self.assertEqual(format_amount(Decimal("129.30")), "129,3")
-        self.assertEqual(format_amount(None), "—")
+        self.assertEqual(format_amount(None), "- - -")
 
     def test_craft_totals_keep_missing_price_methods_independent(self):
         result = craft_cost([((120, 10), Decimal(80)), (None, Decimal(20))])
@@ -76,6 +76,27 @@ class StoreTest(unittest.TestCase):
         self.assertEqual(self.store.servers(), ["Brial", "Imagiro", "Orukam"])
         self.assertEqual(self.store.server_prices("Orukam"), {})
         self.assertEqual(self.store.server_prices("Imagiro")["id:10"].average, 170)
+
+    def test_server_deletion_requires_confirmation_for_price_history(self):
+        self.store.set_active_server("Imagiro", added=("Orukam",))
+        self.store.save_reading("Imagiro", "Anneau", None, 1, {10: 900}, item_id=10)
+        self.store.save_reading("Orukam", "Anneau", 140, 1, None, item_id=10)
+        with self.assertRaises(ServerHasPrices):
+            self.store.delete_server("Imagiro")
+        self.assertEqual(self.store.active_server(), "Imagiro")
+        self.assertEqual(self.store.prices("Imagiro", "Anneau", 10).buy(1), (900, 10))
+        self.store.delete_server("Imagiro", confirmed=True)
+        self.assertEqual(self.store.servers(), ["Orukam"])
+        self.assertEqual(self.store.active_server(), "Orukam")
+        self.assertEqual(self.store.history("Imagiro"), [])
+        self.assertEqual(self.store.prices("Orukam", "Anneau", 10).average, 140)
+
+    def test_server_without_prices_can_be_deleted_directly(self):
+        self.store.set_active_server("Imagiro")
+        self.store.save_reading("Imagiro", "Anneau", None, 1, {}, item_id=10)
+        self.store.delete_server("Imagiro")
+        self.assertEqual(self.store.active_server(), "")
+        self.assertEqual(self.store.servers(), [])
 
     def test_history_and_recipe_states_survive_reopening(self):
         with tempfile.TemporaryDirectory() as directory:

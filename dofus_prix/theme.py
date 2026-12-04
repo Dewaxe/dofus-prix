@@ -4,6 +4,8 @@ import tkinter as tk
 from ctypes import wintypes
 from tkinter import font, ttk
 
+from .assets import register_fonts
+
 
 BACKGROUND = "#1c1b1a"
 SURFACE = "#252321"
@@ -17,13 +19,13 @@ TEXT = "#f4ede6"
 MUTED = "#c5b9b0"
 DIM = "#a99c92"
 GOLD = "#f4c985"
-GOLD_BUTTON = "#9b6b3b"
 SELECTED = "#534031"
 
 
 def configure_theme(window):
     window.configure(background=BACKGROUND)
-    family = "Century Gothic" if "Century Gothic" in font.families(window) else "Segoe UI"
+    register_fonts()
+    family = "Open Sans"
     font.nametofont("TkDefaultFont", root=window).configure(family=family, size=10)
     font.nametofont("TkTextFont", root=window).configure(family=family, size=10)
     style = ttk.Style(window)
@@ -39,55 +41,20 @@ def configure_theme(window):
     style.configure("Surface.TLabel", background=SURFACE)
     style.configure("SurfaceMuted.TLabel", background=SURFACE, foreground=MUTED)
     style.configure("InsetMuted.TLabel", background=SUNKEN, foreground=MUTED)
-    style.configure("Wine.TLabel", background=WINE, foreground=TEXT, font=(family, 17, "bold"))
+    style.configure("Wine.TLabel", background=WINE, foreground=TEXT, font=("Montserrat ExtraBold", -24))
     style.configure("Version.TLabel", background=WINE, foreground="#f2d5d9", font=(family, 9))
-    style.configure("DialogTitle.TLabel", background=RAISED, font=(family, 13, "bold"))
-    style.configure("Heading.TLabel", background=SURFACE, font=(family, 18, "bold"))
-    style.configure("Section.TLabel", background=SURFACE, font=(family, 11, "bold"))
-    style.configure("EmptyHeading.TLabel", background=SURFACE, font=(family, 15, "bold"))
+    style.configure("DialogTitle.TLabel", background=RAISED, font=(family, 13))
+    style.configure("Heading.TLabel", background=SURFACE, font=(family, 18))
+    style.configure("Section.TLabel", background=SURFACE, font=(family, 11))
+    style.configure("EmptyHeading.TLabel", background=SURFACE, font=(family, 15))
     style.configure("AmountLabel.TLabel", background=RAISED, foreground=MUTED, font=(family, 9))
-    style.configure("Amount.TLabel", background=RAISED, foreground=GOLD, font=(family, 18, "bold"))
-    style.configure("Incomplete.TLabel", background=RAISED, foreground=MUTED, font=(family, 14, "bold"))
-    style.configure("DetailTitle.TLabel", background=SUNKEN, font=(family, 10, "bold"))
-    style.configure("DetailAmount.TLabel", background=SUNKEN, foreground=TEXT, font=(family, 10, "bold"))
-    style.configure("ItemPrice.TLabel", background=SURFACE, foreground=GOLD, font=(family, 11, "bold"))
+    style.configure("Amount.TLabel", background=RAISED, foreground=GOLD, font=(family, 18))
+    style.configure("Incomplete.TLabel", background=RAISED, foreground=MUTED, font=(family, 14))
+    style.configure("DetailTitle.TLabel", background=SUNKEN, font=(family, 10))
+    style.configure("DetailAmount.TLabel", background=SUNKEN, foreground=TEXT, font=(family, 10))
+    style.configure("ItemPrice.TLabel", background=SURFACE, foreground=GOLD, font=(family, 11))
     style.configure("Small.TLabel", background=SURFACE, foreground=MUTED, font=(family, 9))
 
-    style.configure(
-        "TButton", background=CONTROL, foreground=TEXT, bordercolor=BORDER,
-        lightcolor=CONTROL, darkcolor=CONTROL, focuscolor=GOLD, padding=(12, 6),
-        font=(family, 10, "bold"),
-    )
-    style.map(
-        "TButton",
-        background=[("disabled", SURFACE), ("pressed", SUNKEN), ("active", "#514944")],
-        bordercolor=[("focus", GOLD), ("active", "#817267")],
-        foreground=[("disabled", DIM)],
-    )
-    style.configure(
-        "Accent.TButton", background=GOLD_BUTTON, foreground="#fff8ed", bordercolor="#b08350",
-        lightcolor=GOLD_BUTTON, darkcolor=GOLD_BUTTON, padding=(16, 7),
-    )
-    style.map(
-        "Accent.TButton",
-        background=[("disabled", CONTROL), ("pressed", "#79512d"), ("active", "#ae7a45")],
-        foreground=[("disabled", DIM)],
-        bordercolor=[("disabled", BORDER), ("focus", GOLD), ("active", GOLD)],
-    )
-    style.configure(
-        "Tab.TButton", background=SURFACE, foreground=MUTED, bordercolor=SURFACE, lightcolor=SURFACE,
-        darkcolor=SURFACE, borderwidth=0, padding=(22, 9), font=(family, 10, "bold"),
-    )
-    style.map(
-        "Tab.TButton", background=[("pressed", SUNKEN), ("active", RAISED)],
-        foreground=[("active", GOLD)], bordercolor=[("focus", GOLD)],
-    )
-    style.configure("Active.Tab.TButton", foreground=GOLD)
-    style.configure(
-        "Settings.TButton", background=WINE, foreground=TEXT, lightcolor=WINE, darkcolor=WINE,
-        bordercolor=WINE, padding=(8, 3), font=("Segoe UI Symbol", 14),
-    )
-    style.map("Settings.TButton", background=[("disabled", WINE), ("active", "#854b52")])
     style.configure(
         "TEntry", background=SUNKEN, fieldbackground=SUNKEN, foreground=TEXT, bordercolor=BORDER,
         lightcolor=SUNKEN, darkcolor=SUNKEN, insertcolor=TEXT, padding=(8, 5),

@@ -1,6 +1,6 @@
 # Dofus Prix
 
-Dofus Prix 0.03 est une application Windows pour comparer le prix d’achat d’un objet dans Dofus 3 avec le coût de sa fabrication.
+Dofus Prix 0.04 est une application Windows pour comparer le prix d’achat d’un objet dans Dofus 3 avec le coût de sa fabrication.
 
 ## Comparaisons à afficher
 
@@ -31,7 +31,9 @@ py -m dofus_prix
 3. Survolez les ingrédients pour relever leur **prix moyen unitaire**, puis consultez leurs offres en HDV pour compléter la comparaison avec les prix par lot. L’objet fabriqué reste affiché pendant la lecture des ingrédients de sa recette. Laissez chaque information visible environ deux secondes pour que deux lectures concordent.
 4. Cliquez sur **Arrêter la lecture** pour mettre fin aux captures. Les objets identifiés sont consultables dans l’onglet **Historique** du serveur sélectionné.
 
-L’onglet **Catalogue** liste tous les objets importés. Double-cliquez sur une ligne ou appuyez sur Entrée pour ouvrir la fiche. Le **Prix moyen** correspond à un objet. Le **Prix HDV** indique le prix du lot relevé le moins cher qui permet d’acheter au moins un objet, avec sa taille lorsque le lot en contient plusieurs. Le **Prix craft** couvre la quantité produite par une recette et utilise les offres HDV relevées pour les ingrédients. Les cellules sans prix affichent un tiret. Un coût de fabrication incomplet porte la mention **Incomplet**.
+Le tutoriel est disponible dans les paramètres. Ce panneau permet aussi de sélectionner, d’ajouter ou de supprimer un serveur. La suppression d’un serveur avec des prix relevés demande une confirmation et efface ses relevés et son historique.
+
+Les onglets **Catalogue** et **Historique** disposent d’une recherche par nom. Le catalogue liste tous les objets importés. Double-cliquez sur une ligne ou appuyez sur Entrée pour ouvrir la fiche. Le **Prix moyen** correspond à un objet. Le **Prix HDV** indique le prix du lot relevé le moins cher qui permet d’acheter au moins un objet, avec sa taille lorsque le lot en contient plusieurs. Le **Prix craft** couvre la quantité produite par une recette et utilise les offres HDV relevées pour les ingrédients. Les valeurs inconnues s’affichent sous la forme `- - -`. Un coût de fabrication incomplet porte la mention **Incomplet**.
 
 Les prix moyens et les offres peuvent être relevés lors de lectures distinctes. Chaque nouveau prix reconnu actualise le champ correspondant. Pour chaque taille de lot, Dofus Prix retient le prix le plus bas lu dans le panneau HDV pendant sa consultation. Les prix proviennent des lignes visibles à l’écran et les dates figurent sous le tableau. Un coût de fabrication reste incomplet si le prix d’un ingrédient est inconnu.
 
@@ -40,3 +42,7 @@ L’application conserve l’historique dans `%LOCALAPPDATA%\Dofus Prix\historiq
 ## Périmètre
 
 L’application observe l’affichage du jeu en lecture seule pendant une session. Elle analyse environ une image par seconde et suspend les relevés si la fenêtre de Dofus est réduite ou recouverte. Le joueur conserve la maîtrise de toutes les actions dans Dofus 3.
+
+## Polices
+
+[Montserrat](https://github.com/JulietaUla/Montserrat) et [Open Sans](https://github.com/googlefonts/opensans) sont fournies sous licence SIL Open Font License. Windows les charge uniquement pour le processus de Dofus Prix.

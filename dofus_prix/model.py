@@ -9,6 +9,7 @@ from decimal import Decimal
 
 LOTS = (1, 10, 100, 1000)
 MAX_QUANTITY = 100_000
+UNKNOWN = "- - -"
 
 
 def clean_name(value):
@@ -42,7 +43,7 @@ def parse_quantity(value):
 
 def format_amount(value):
     if value is None:
-        return "—"
+        return UNKNOWN
     value = f"{value:,.2f}" if isinstance(value, Decimal) else f"{value:,}"
     if "." in value:
         value = value.rstrip("0").rstrip(".")
@@ -95,6 +96,10 @@ class CraftCost:
     estimated: Decimal | None
     missing_market: int
     missing_estimated: int
+
+
+class ServerHasPrices(ValueError):
+    pass
 
 
 def craft_cost(rows):
@@ -162,6 +167,23 @@ class Store:
             names = [*added, name]
             self.db.executemany("INSERT OR REPLACE INTO servers VALUES (?, ?)", ((key(server), server) for server in names))
             self.db.execute("INSERT OR REPLACE INTO preferences VALUES ('server', ?)", (name,))
+
+    def delete_server(self, name, *, confirmed=False):
+        identifier = key(name)
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            has_prices = self.db.execute("""
+                SELECT 1 FROM items
+                WHERE server_key = ? AND (average IS NOT NULL OR offers NOT IN ('{}', 'null'))
+                LIMIT 1
+            """, (identifier,)).fetchone()
+            if has_prices and not confirmed:
+                raise ServerHasPrices(name)
+            self.db.execute("DELETE FROM items WHERE server_key = ?", (identifier,))
+            self.db.execute("DELETE FROM servers WHERE server_key = ?", (identifier,))
+            active = self.db.execute("SELECT value FROM preferences WHERE name = 'server'").fetchone()
+            if active and key(active[0]) == identifier:
+                self.db.execute("DELETE FROM preferences WHERE name = 'server'")
 
     def items(self, server):
         return [(name, seen) for _, name, seen in self.history(server)]

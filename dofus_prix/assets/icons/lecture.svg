@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="30" height="25" viewBox="0 0 30 25">
+  <title>Œil rond avec extensions latérales et ombre</title>
+  <defs>
+    <path id="silhouette" d="M15 4 A8 8 0 0 1 21.4 7.2 C22.15 8.2 23 8.65 24.15 9.05 C25.45 9.5 26 10.55 26 12 C26 13.45 25.45 14.5 24.15 14.95 C23 15.35 22.15 15.8 21.4 16.8 A8 8 0 0 1 8.6 16.8 C7.85 15.8 7 15.35 5.85 14.95 C4.55 14.5 4 13.45 4 12 C4 10.55 4.55 9.5 5.85 9.05 C7 8.65 7.85 8.2 8.6 7.2 A8 8 0 0 1 15 4 Z"/>
+  </defs>
+  <use href="#silhouette" xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#silhouette" transform="translate(0 2.8)" fill="#393939" stroke="#393939" stroke-width="0.8"/>
+  <use href="#silhouette" xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#silhouette" fill="#dcdcdc" stroke="#3b3b3b" stroke-width="0.8" stroke-linejoin="round"/>
+  <circle cx="15" cy="12" r="3.95" fill="#3b3b3b"/>
+  <circle cx="16.45" cy="12.5" r="1.5" fill="#d8d8d8"/>
+</svg>

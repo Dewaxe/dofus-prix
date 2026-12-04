@@ -2,32 +2,9 @@ import tkinter as tk
 from dataclasses import dataclass
 from tkinter import font, ttk
 
-from .model import format_amount
+from .controls import rounded_box
+from .model import UNKNOWN, format_amount
 from .theme import BORDER, DIM, GOLD, MUTED, SELECTED, SUNKEN, TEXT
-
-
-def kama_icon(root):
-    image = tk.PhotoImage(master=root, width=14, height=14)
-    pattern = (
-        "..............",
-        "..##.....##...",
-        "..##....##....",
-        "..##...##.....",
-        ".##########...",
-        "..#######.....",
-        "..#####.......",
-        ".##########...",
-        "..##...##.....",
-        "..##....##....",
-        "..##.....##...",
-        "..##......##..",
-        "..............",
-    )
-    for y, row in enumerate(pattern):
-        for x, pixel in enumerate(row):
-            if pixel == "#":
-                image.put("#ffd064" if y < 7 else "#e7a839", (x, y))
-    return image
 
 
 class MoneyLabel(ttk.Label):
@@ -35,7 +12,7 @@ class MoneyLabel(ttk.Label):
         super().__init__(parent, compound="right", **options)
         self.symbol = symbol
 
-    def show(self, amount, *, prefix="", empty="—"):
+    def show(self, amount, *, prefix="", empty=UNKNOWN):
         if amount is None:
             self.configure(text=empty, image="")
         else:
@@ -46,7 +23,7 @@ class MoneyLabel(ttk.Label):
 class Amount:
     value: object = None
     note: str = ""
-    empty: str = "—"
+    empty: str = UNKNOWN
 
 
 @dataclass(frozen=True)
@@ -54,7 +31,7 @@ class Row:
     name: str
     icon: object
     cells: tuple
-    badges: str = ""
+    badges: tuple = ()
 
 
 class RowList(ttk.Frame):
@@ -71,6 +48,8 @@ class RowList(ttk.Frame):
         self.rows = []
         self.selected = None
         self.hover = None
+        self.pointer = None
+        self.badge_regions = []
         self.offset = 0
         self.pending = False
         self.drag_origin = 0
@@ -80,9 +59,8 @@ class RowList(ttk.Frame):
         self.track.pack(side="right", fill="y")
         family = font.nametofont("TkDefaultFont", root=parent).actual("family")
         self.body_font = font.Font(root=parent, family=family, size=10)
-        self.price_font = font.Font(root=parent, family=family, size=10, weight="bold")
+        self.price_font = font.Font(root=parent, family=family, size=10)
         self.small_font = font.Font(root=parent, family=family, size=9)
-        self.badge_font = font.Font(root=parent, family="Segoe UI Symbol", size=12)
         self.row_height = max(46, self.body_font.metrics("linespace") * 2 + 9)
         self.header_height = self.body_font.metrics("linespace") + 16
         self.canvas.bind("<Configure>", self.refresh)
@@ -150,14 +128,18 @@ class RowList(ttk.Frame):
         return None
 
     def move(self, event):
+        self.pointer = event.x, event.y
         row = self.row_at(event.y)
         if row != self.hover:
             self.hover = row
             self.canvas.configure(cursor="hand2" if row is not None else "")
             self.refresh()
+        self.draw_tooltip()
 
     def leave(self, _event):
         self.hover = None
+        self.pointer = None
+        self.canvas.delete("tooltip")
         self.refresh()
 
     def click(self, event):
@@ -219,6 +201,7 @@ class RowList(ttk.Frame):
             return
         canvas = self.canvas
         canvas.delete("all")
+        self.badge_regions.clear()
         self.track.delete("all")
         self.offset = max(0, min(self.offset, self.max_offset()))
         width = canvas.winfo_width()
@@ -233,18 +216,17 @@ class RowList(ttk.Frame):
             center = y + (self.row_height - 5) // 2
             active = key == self.selected
             fill = SELECTED if active else "#49403a" if key == self.hover else "#353230"
-            border = "#b88a55" if active else "#48423e"
-            canvas.create_rectangle(1, y + 1, width - 2, y + self.row_height - 5, fill=fill, outline=border)
-            if active and canvas.focus_get() == canvas:
-                canvas.create_line(3, y + 4, 3, y + self.row_height - 8, fill=GOLD, width=2)
+            rounded_box(canvas, 1, y + 1, width - 2, y + self.row_height - 5, fill=fill)
             if row.icon:
                 canvas.create_image(24, center, image=row.icon)
             fore = GOLD if active else TEXT
-            badge_width = self.badge_font.measure(row.badges) + 10 if row.badges else 0
+            badge_width = 25 * len(row.badges)
             canvas.create_text(47, center, text=self.fit(row.name, name_limit - 56 - badge_width, self.body_font),
                                anchor="w", fill=fore, font=self.body_font)
-            if row.badges:
-                canvas.create_text(name_limit - 9, center, text=row.badges, anchor="e", fill=MUTED, font=self.badge_font)
+            for index, (caption, badge) in enumerate(reversed(row.badges)):
+                x = name_limit - 16 - 25 * index
+                canvas.create_image(x, center, image=badge)
+                self.badge_regions.append((x - 11, x + 11, center - 11, center + 11, caption))
             for value, edge in zip(row.cells, reversed(edges[:-1])):
                 if isinstance(value, Amount):
                     self.draw_amount(value, edge, center)
@@ -263,6 +245,26 @@ class RowList(ttk.Frame):
             self.track.create_rectangle(5, self.header_height, 11, self.track.winfo_height() - 3,
                                         fill="#282422", outline="")
             self.track.create_line(8, top + 3, 8, top + size - 3, fill="#96887e", width=5, capstyle="round")
+        self.draw_tooltip()
+
+    def draw_tooltip(self):
+        canvas = self.canvas
+        canvas.delete("tooltip")
+        if not self.pointer:
+            return
+        x, y = self.pointer
+        if y < self.header_height:
+            return
+        for left, right, top, bottom, caption in self.badge_regions:
+            if left <= x <= right and top <= y <= bottom:
+                width = self.body_font.measure(caption) + 18
+                anchor = min(max((left + right - width) / 2, 1), canvas.winfo_width() - width - 1)
+                height = self.body_font.metrics("linespace") + 12
+                y = max(1, top - height - 4)
+                rounded_box(canvas, anchor, y, anchor + width, y + height, radius=5, fill="#000000", tags="tooltip")
+                canvas.create_text(anchor + 9, y + height / 2, text=caption, font=self.body_font,
+                                   anchor="w", fill="#ffffff", tags="tooltip")
+                return
 
     def draw_amount(self, amount, edge, y):
         canvas = self.canvas
@@ -270,8 +272,9 @@ class RowList(ttk.Frame):
             canvas.create_text(edge, y, text=amount.empty, anchor="e", fill=DIM, font=self.small_font)
             return
         baseline = y - 7 if amount.note else y
-        canvas.create_image(edge - 7, baseline, image=self.symbol)
-        canvas.create_text(edge - 18, baseline, text=format_amount(amount.value), anchor="e",
+        width = self.symbol.width()
+        canvas.create_image(edge - width / 2, baseline, image=self.symbol)
+        canvas.create_text(edge - width - 5, baseline, text=format_amount(amount.value), anchor="e",
                            fill=TEXT, font=self.price_font)
         if amount.note:
             canvas.create_text(edge, y + 9, text=amount.note, anchor="e", fill=MUTED, font=self.small_font)
