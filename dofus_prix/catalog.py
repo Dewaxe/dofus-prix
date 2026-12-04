@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.request import Request, urlopen
 
+from . import VERSION
+
 
 RELEASE = "https://api.github.com/repos/dofusdude/dofus3-main/releases/latest"
 EXPORTS = "https://github.com/dofusdude/dofus3-main/releases/download"
@@ -58,7 +60,7 @@ class Catalog:
 
 
 def download(url, limit):
-    request = Request(url, headers={"User-Agent": "DofusPrix/0.02"})
+    request = Request(url, headers={"User-Agent": f"DofusPrix/{VERSION}"})
     with urlopen(request, timeout=20) as response:
         body = response.read(limit + 1)
     if len(body) > limit:
