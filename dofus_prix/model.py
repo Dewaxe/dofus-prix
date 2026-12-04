@@ -113,27 +113,40 @@ class Store:
         )]
 
     def items(self, server):
+        return [(name, seen) for _, name, seen in self.history(server)]
+
+    def history(self, server):
         return self.db.execute(
-            "SELECT name, seen FROM items WHERE server_key = ? ORDER BY seen DESC, item_key",
+            "SELECT item_key, name, seen FROM items WHERE server_key = ? ORDER BY seen DESC, item_key",
             (key(server),),
         ).fetchall()
 
-    def prices(self, server, name):
+    def prices(self, server, name, item_id=None):
         row = self.db.execute("""
             SELECT average, average_quantity, average_at, offers, no_offers_at
             FROM items WHERE server_key = ? AND item_key = ?
-        """, (key(server), key(name))).fetchone()
+        """, (key(server), self.item_key(name, item_id))).fetchone()
         if row is None:
             return Prices()
         average, quantity, average_at, offers, no_offers_at = row
         lots = None if offers is None else {int(size): tuple(quote) for size, quote in json.loads(offers).items()}
         return Prices(average, quantity, average_at, lots, no_offers_at)
 
-    def save_reading(self, server, name, average, average_quantity, offers, seen=None):
+    @staticmethod
+    def item_key(name, item_id):
+        return key(name) if item_id is None else f"id:{item_id}"
+
+    def save_reading(self, server, name, average, average_quantity, offers, seen=None, *, item_id=None,
+                     migrate_name=False):
         seen = seen or datetime.now(timezone.utc).isoformat(timespec="microseconds")
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
-            previous = self.prices(server, name)
+            identifier = self.item_key(name, item_id)
+            if item_id is not None and migrate_name:
+                self.db.execute("""
+                    UPDATE OR IGNORE items SET item_key = ? WHERE server_key = ? AND item_key = ?
+                """, (identifier, key(server), key(name)))
+            previous = self.prices(server, name, item_id)
             average_at = previous.average_at
             if average is not None and (average_at is None or seen >= average_at):
                 average_at = seen
@@ -160,7 +173,7 @@ class Store:
                     average_at = excluded.average_at, offers = excluded.offers,
                     no_offers_at = excluded.no_offers_at
             """, (
-                key(server), key(name), server, name, seen, average, average_quantity, average_at,
+                key(server), identifier, server, name, seen, average, average_quantity, average_at,
                 json.dumps(lots) if lots is not None else None, no_offers_at,
             ))
 

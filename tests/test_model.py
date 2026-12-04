@@ -47,6 +47,16 @@ class StoreTest(unittest.TestCase):
         self.assertEqual(prices.no_offers_at, now)
         self.assertEqual(prices.offers, {})
 
+    def test_migration_preserves_existing_prices_and_distinguishes_item_ids(self):
+        self.store.save_reading("Imagiro", "Anneau", 170, 1, {1: 200})
+        self.store.save_reading("Imagiro", "Anneau", None, 1, {10: 900}, item_id=10, migrate_name=True)
+        self.store.save_reading("Imagiro", "Anneau", 300, 1, None, item_id=11)
+        self.assertEqual(len(self.store.history("Imagiro")), 2)
+        self.assertEqual(self.store.prices("Imagiro", "Anneau", 10).estimated(1), Decimal(170))
+        self.assertEqual(self.store.prices("Imagiro", "Anneau", 10).buy(1), (200, 1))
+        self.assertEqual(self.store.prices("Imagiro", "Anneau", 11).estimated(1), Decimal(300))
+        self.assertIsNone(self.store.prices("Imagiro", "Anneau", 11).buy(1))
+
     def test_history_and_recipe_states_survive_reopening(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "historique.sqlite3"

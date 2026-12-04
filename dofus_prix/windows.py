@@ -4,7 +4,7 @@ import subprocess
 from pathlib import Path
 
 
-def windows_command(mode, **parameters):
+def command(mode, **parameters):
     powershell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
     script = Path(__file__).with_name("windows.ps1")
     command = [
@@ -13,9 +13,13 @@ def windows_command(mode, **parameters):
     ]
     for parameter, value in parameters.items():
         command.extend((f"-{parameter}", str(value)))
+    return command
+
+
+def windows_command(mode, **parameters):
     try:
         result = subprocess.run(
-            command, capture_output=True, encoding="utf-8", errors="replace", timeout=30,
+            command(mode, **parameters), capture_output=True, encoding="utf-8", errors="replace", timeout=30,
             creationflags=subprocess.CREATE_NO_WINDOW,
         )
     except subprocess.TimeoutExpired as error:
@@ -34,7 +38,13 @@ def capture(window, path):
     windows_command("capture", Handle=window["handle"], ProcessId=window["process_id"], ImagePath=path)
 
 
-def recognize(path, regions):
-    regions_path = path.with_name("regions.json")
-    regions_path.write_text(json.dumps(regions), encoding="utf-8")
-    return windows_command("ocr", ImagePath=path, RegionsPath=regions_path)
+def inspect_image(path):
+    return windows_command("inspect", ImagePath=path)
+
+
+def watch(window):
+    return subprocess.Popen(
+        command("watch", Handle=window["handle"], ProcessId=window["process_id"]),
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace",
+        creationflags=subprocess.CREATE_NO_WINDOW,
+    )

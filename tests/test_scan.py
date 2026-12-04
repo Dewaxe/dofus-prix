@@ -1,0 +1,74 @@
+import unittest
+
+from dofus_prix.catalog import Catalog, build_catalog
+from dofus_prix.scan import Reading, scan_frame
+
+
+def line(y, *words):
+    return [[text, x, y, len(text) * 7, 12] for text, x in words]
+
+
+def equipment_frame():
+    return {"lines": [
+        line(60, ("Anneau", 100), ("d’essai", 151)),
+        line(84, ("Niv.", 100), ("200", 135), ("Anneau", 172)),
+        line(110, ("Prix", 100), ("moyen", 136), (":", 181), ("125", 195), ("000*", 223)),
+        line(216, ("Lot", 75), ("Prix", 307)),
+        line(254, ("1", 99)),
+        line(254, ("6", 237), ("000", 252)),
+        line(254, ("ACHETER", 361)),
+        line(300, ("1", 99), ("5", 237), ("900", 252), ("ACHETER", 361)),
+        line(346, ("10", 99), ("50", 230), ("000", 252), ("ACHETER", 361)),
+    ]}
+
+
+class ScanTest(unittest.TestCase):
+    def setUp(self):
+        self.catalog = Catalog({
+            "version": "test",
+            "items": [[1, "Anneau d'essai", 200, "Anneau", 99], [2, "Bois d'essai", 1, "Bois", 100]],
+            "recipes": [[1, 1, [[2, 8]]]],
+        })
+
+    def test_reads_market_columns_across_independent_ocr_lines(self):
+        result, uncertain = scan_frame(equipment_frame(), self.catalog)
+        self.assertEqual(result, (Reading(self.catalog.items[1], 125_000, ((1, 5900), (10, 50_000))),))
+        self.assertFalse(uncertain)
+
+    def test_uncertain_header_does_not_get_a_price(self):
+        frame = equipment_frame()
+        frame["lines"][0] = line(60, ("Anneau", 100), ("inconnu", 151))
+        readings, uncertain = scan_frame(frame, self.catalog)
+        self.assertFalse(readings)
+        self.assertEqual(uncertain, ("Anneau inconnu",))
+
+    def test_recipe_and_tooltip_are_recognized_without_using_inventory_quantities(self):
+        frame = {"lines": [
+            line(15, ("Recettes", 220)),
+            line(63, ("Anneau", 98), ("d’essai", 151)),
+            line(82, ("Bijoutier", 99), ("Niv.", 161), ("200", 194)),
+            line(115, ("0", 135), ("9", 157)),
+            line(210, ("Bois", 129), ("d'essai", 165)),
+            line(233, ("Niv.l", 129), ("Bois", 180)),
+            line(340, ("PRIX", 12), ("MOYEN", 49)),
+            line(340, ("94K", 91)),
+            line(365, ("LOT", 12), ("752", 61)),
+        ]}
+        readings, uncertain = scan_frame(frame, self.catalog)
+        self.assertEqual(readings, (Reading(self.catalog.items[1], recipe=True), Reading(self.catalog.items[2], 94)))
+        self.assertFalse(uncertain)
+        self.assertEqual(self.catalog.recipes[1], (1, ((2, 8),)))
+
+    def test_catalogue_rejects_an_incomplete_export(self):
+        records = {
+            "objectsById": {"m_keys": {"Array": [1, 2]}},
+            "references": {"RefIds": [{"data": {
+                "resultId": 1, "ingredientIds": {"Array": [2]}, "quantities": {"Array": [8]},
+            }}]},
+        }
+        items = [{
+            "ankama_id": 1, "name": {"fr": "Anneau"}, "type": {"name": {"fr": "Anneau"}},
+            "level": 200, "image": "https://example.invalid/99.png",
+        }]
+        with self.assertRaisesRegex(ValueError, "toutes les recettes"):
+            build_catalog("test", items, records)

@@ -1,11 +1,10 @@
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('list', 'capture', 'ocr')]
+    [ValidateSet('list', 'capture', 'inspect', 'watch')]
     [string] $Mode,
     [long] $Handle,
     [int] $ProcessId,
-    [string] $ImagePath,
-    [string] $RegionsPath
+    [string] $ImagePath
 )
 
 $ErrorActionPreference = 'Stop'
@@ -15,7 +14,7 @@ trap {
     exit 1
 }
 
-if ($Mode -in 'list', 'capture') {
+if ($Mode -in 'list', 'capture', 'watch') {
     Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
@@ -101,15 +100,16 @@ if ($Mode -eq 'list') {
 
 Add-Type -AssemblyName System.Drawing
 
-if ($Mode -eq 'capture') {
+if ($Mode -in 'capture', 'watch') {
     Add-Type -AssemblyName System.Windows.Forms
-    $previousDpi = [GameWindow]::SetThreadDpiAwarenessContext([IntPtr](-4))
-    try {
+    $null = [GameWindow]::SetThreadDpiAwarenessContext([IntPtr](-4))
+}
+
+function Get-Frame {
         $window = [IntPtr]$Handle
         $rectangle = [GameWindow+Rect]::new()
         $origin = [GameWindow+Point]::new()
-        if ([GameWindow]::Owner($window) -ne $ProcessId -or [GameWindow]::IsIconic($window) -or
-            -not [GameWindow]::IsWindowVisible($window) -or
+        if ([GameWindow]::IsIconic($window) -or -not [GameWindow]::IsWindowVisible($window) -or
             -not [GameWindow]::GetClientRect($window, [ref]$rectangle) -or
             -not [GameWindow]::ClientToScreen($window, [ref]$origin)) {
             throw 'Ouvrez la fenetre Dofus et rendez-la visible avant la lecture.'
@@ -140,14 +140,20 @@ if ($Mode -eq 'capture') {
             if ([GameWindow]::IsCovered($window, $origin.X, $origin.Y, $width, $height)) {
                 throw $coveredMessage
             }
-            $bitmap.Save($ImagePath, [System.Drawing.Imaging.ImageFormat]::Png)
-        } finally {
+            return $bitmap
+        } catch {
             $bitmap.Dispose()
+            throw
         }
+}
+
+if ($Mode -eq 'capture') {
+    if ([GameWindow]::Owner([IntPtr]$Handle) -ne $ProcessId) { throw 'Fenetre Dofus fermee.' }
+    $frame = Get-Frame
+    try {
+        $frame.Save($ImagePath, [System.Drawing.Imaging.ImageFormat]::Png)
     } finally {
-        if ($previousDpi -ne [IntPtr]::Zero) {
-            $null = [GameWindow]::SetThreadDpiAwarenessContext($previousDpi)
-        }
+        $frame.Dispose()
     }
     exit
 }
@@ -174,48 +180,116 @@ if ($null -eq $engine) {
     throw 'Ajoutez la reconnaissance optique de caracteres pour le francais dans les options de langue Windows.'
 }
 
-$regions = Get-Content -Raw -LiteralPath $RegionsPath -Encoding UTF8 | ConvertFrom-Json
-$image = [System.Drawing.Bitmap]::new($ImagePath)
-$results = @{}
-try {
-    foreach ($region in $regions.PSObject.Properties) {
-        $x, $y, $width, $height = $region.Value
-        $scale = [Math]::Min(3, [Math]::Min(2000.0 / $width, 2000.0 / $height))
-        $crop = [System.Drawing.Bitmap]::new([int]($width * $scale), [int]($height * $scale))
+function Read-Frame($Image) {
+    $scaled = $null
+    $maximum = [Windows.Media.Ocr.OcrEngine]::MaxImageDimension
+    $scale = [Math]::Min(1.0, $maximum / [Math]::Max($Image.Width, $Image.Height))
+    if ($scale -lt 1.0) {
+        $scaled = [System.Drawing.Bitmap]::new($Image, [int]($Image.Width * $scale), [int]($Image.Height * $scale))
+        $Image = $scaled
+    }
+    $memory = [System.IO.MemoryStream]::new()
+    try {
+        $Image.Save($memory, [System.Drawing.Imaging.ImageFormat]::Bmp)
+        $memory.Position = 0
+        $stream = [System.IO.WindowsRuntimeStreamExtensions]::AsRandomAccessStream($memory)
         try {
-            $graphics = [System.Drawing.Graphics]::FromImage($crop)
+            $decoder = Wait-Result ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
+            $bitmap = Wait-Result ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
             try {
-                $graphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
-                $graphics.DrawImage($image, [System.Drawing.Rectangle]::new(0, 0, $crop.Width, $crop.Height),
-                    $x, $y, $width, $height, [System.Drawing.GraphicsUnit]::Pixel)
-            } finally {
-                $graphics.Dispose()
-            }
-            $memory = [System.IO.MemoryStream]::new()
-            try {
-                $crop.Save($memory, [System.Drawing.Imaging.ImageFormat]::Png)
-                $memory.Position = 0
-                $stream = [System.IO.WindowsRuntimeStreamExtensions]::AsRandomAccessStream($memory)
-                try {
-                    $decoder = Wait-Result ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
-                    $bitmap = Wait-Result ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
-                    try {
-                        $result = Wait-Result ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
-                        $results[$region.Name] = ($result.Lines | ForEach-Object { $_.Text }) -join "`n"
-                    } finally {
-                        $bitmap.Dispose()
+                $result = Wait-Result ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
+                $lines = @(
+                    foreach ($line in $result.Lines) {
+                        ,@(
+                            foreach ($word in $line.Words) {
+                                $bounds = $word.BoundingRect
+                                ,@($word.Text, [int]$bounds.X, [int]$bounds.Y, [int]$bounds.Width, [int]$bounds.Height)
+                            }
+                        )
                     }
-                } finally {
-                    $stream.Dispose()
-                }
+                )
+                return @{ lines = $lines }
             } finally {
-                $memory.Dispose()
+                $bitmap.Dispose()
             }
         } finally {
-            $crop.Dispose()
+            $stream.Dispose()
         }
+    } finally {
+        $memory.Dispose()
+        if ($null -ne $scaled) { $scaled.Dispose() }
     }
-} finally {
-    $image.Dispose()
 }
-ConvertTo-Json -InputObject $results -Compress
+
+function Read-Scene($Image) {
+    $result = Read-Frame $Image
+    $words = @(foreach ($line in $result.lines) { foreach ($word in $line) { ,$word } })
+    $views = @(
+        foreach ($lot in $words) {
+            if ($lot[0] -ine 'Lot') { continue }
+            $height = $lot[4]
+            $price = $words | Where-Object {
+                $_[0] -ieq 'Prix' -and [Math]::Abs($_[2] - $lot[2]) -le $height -and
+                $_[1] -gt ($lot[1] + 8 * $height) -and $_[1] -lt ($lot[1] + 27 * $height)
+            } | Select-Object -First 1
+            if ($null -eq $price) { continue }
+            $buttons = @($words | Where-Object {
+                $_[0] -ieq 'Acheter' -and $_[2] -gt $lot[2] -and
+                $_[1] -gt $price[1] -and $_[1] -lt ($price[1] + 11 * $height)
+            })
+            if ($buttons.Count -eq 0) { continue }
+            $last = $buttons | Sort-Object -Property { $_[2] } -Descending | Select-Object -First 1
+            $left = [Math]::Max(0, $lot[1] - 8 * $height)
+            $top = [Math]::Max(0, $lot[2] - 19 * $height)
+            $right = [Math]::Min($Image.Width, $last[1] + $last[3] + 4 * $height)
+            $bottom = [Math]::Min($Image.Height, $last[2] + 3 * $height)
+            $width = $right - $left
+            $rows = $bottom - $top
+            $scale = [Math]::Min(3.0, 3600.0 / [Math]::Max($width, $rows))
+            if ($scale -lt 1.5) { continue }
+            $crop = [System.Drawing.Bitmap]::new([int]($width * $scale), [int]($rows * $scale))
+            try {
+                $graphics = [System.Drawing.Graphics]::FromImage($crop)
+                try {
+                    $graphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+                    $graphics.DrawImage($Image, [System.Drawing.Rectangle]::new(0, 0, $crop.Width, $crop.Height),
+                        $left, $top, $width, $rows, [System.Drawing.GraphicsUnit]::Pixel)
+                } finally {
+                    $graphics.Dispose()
+                }
+                Read-Frame $crop
+            } finally {
+                $crop.Dispose()
+            }
+        }
+    )
+    $result.views = $views
+    return $result
+}
+
+if ($Mode -eq 'inspect') {
+    $image = [System.Drawing.Bitmap]::new($ImagePath)
+    try {
+        ConvertTo-Json -InputObject (Read-Scene $image) -Depth 9 -Compress
+    } finally {
+        $image.Dispose()
+    }
+    exit
+}
+
+while ([GameWindow]::Owner([IntPtr]$Handle) -eq $ProcessId) {
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    try {
+        $frame = Get-Frame
+        try {
+            $result = Read-Scene $frame
+        } finally {
+            $frame.Dispose()
+        }
+    } catch {
+        $result = @{ unavailable = $_.Exception.Message }
+    }
+    [Console]::WriteLine((ConvertTo-Json -InputObject $result -Depth 9 -Compress))
+    Start-Sleep -Milliseconds ([Math]::Max(100, 850 - $clock.ElapsedMilliseconds))
+}
+throw 'Fenetre Dofus fermee.'
