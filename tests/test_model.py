@@ -3,10 +3,22 @@ import unittest
 from decimal import Decimal
 from pathlib import Path
 
-from dofus_prix.model import Recipe, Store, parse_amount, purchase
+from dofus_prix.model import Recipe, Store, craft_cost, format_amount, parse_amount, purchase
 
 
 class PricesTest(unittest.TestCase):
+    def test_numeric_display_leaves_room_for_the_currency_symbol(self):
+        self.assertEqual(format_amount(19_750), "19\u202f750")
+        self.assertEqual(format_amount(Decimal("129.30")), "129,3")
+        self.assertEqual(format_amount(None), "—")
+
+    def test_craft_totals_keep_missing_price_methods_independent(self):
+        result = craft_cost([((120, 10), Decimal(80)), (None, Decimal(20))])
+        self.assertIsNone(result.market)
+        self.assertEqual(result.estimated, Decimal(100))
+        self.assertEqual(result.missing_market, 1)
+        self.assertEqual(craft_cost([((120, 10), None), ((15, 1), Decimal(20))]).market, 135)
+
     def test_only_complete_amounts_are_accepted(self):
         self.assertEqual(parse_amount("19\u202f750 K"), 19_750)
         self.assertIsNone(parse_amount(" "))
@@ -56,6 +68,14 @@ class StoreTest(unittest.TestCase):
         self.assertEqual(self.store.prices("Imagiro", "Anneau", 10).buy(1), (200, 1))
         self.assertEqual(self.store.prices("Imagiro", "Anneau", 11).estimated(1), Decimal(300))
         self.assertIsNone(self.store.prices("Imagiro", "Anneau", 11).buy(1))
+
+    def test_server_preferences_do_not_require_a_price_and_quotes_stay_separate(self):
+        self.store.save_reading("Imagiro", "Laine", 170, 1, None, item_id=10)
+        self.store.set_active_server(" Orukam ", added=("Brial",))
+        self.assertEqual(self.store.active_server(), "Orukam")
+        self.assertEqual(self.store.servers(), ["Brial", "Imagiro", "Orukam"])
+        self.assertEqual(self.store.server_prices("Orukam"), {})
+        self.assertEqual(self.store.server_prices("Imagiro")["id:10"].average, 170)
 
     def test_history_and_recipe_states_survive_reopening(self):
         with tempfile.TemporaryDirectory() as directory:

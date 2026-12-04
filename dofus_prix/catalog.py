@@ -41,10 +41,23 @@ class Catalog:
             entry[0]: (entry[1], tuple((row[0], row[1]) for row in entry[2]))
             for entry in data["recipes"]
         }
+        self.ingredients = {ingredient for _, parts in self.recipes.values() for ingredient, _ in parts}
         self.names = defaultdict(list)
+        self.search_names = {}
         for item in self.items.values():
+            self.search_names[item.id] = normalize(item.name)
             if item.name:
-                self.names[normalize(item.name)].append(item)
+                self.names[self.search_names[item.id]].append(item)
+        self.alphabetical = sorted(self.items, key=lambda identifier: (self.search_names[identifier], identifier))
+
+    def search(self, query):
+        words = normalize(query).split()
+        if not words:
+            return self.alphabetical
+        return [
+            identifier for identifier in self.alphabetical
+            if all(word in self.search_names[identifier] for word in words)
+        ]
 
     def identify(self, name, level=None, kind=""):
         candidates = self.names.get(normalize(name), ())

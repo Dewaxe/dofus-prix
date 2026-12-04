@@ -2,7 +2,7 @@ import ctypes
 import sys
 import tkinter as tk
 from ctypes import wintypes
-from tkinter import ttk
+from tkinter import font, ttk
 
 
 BACKGROUND = "#1c1b1a"
@@ -11,21 +11,24 @@ SUNKEN = "#191817"
 RAISED = "#302c29"
 CONTROL = "#3e3936"
 BORDER = "#524b45"
-WINE = "#70333f"
+WINE = "#763945"
 WINE_EDGE = "#9c5260"
 TEXT = "#f4ede6"
 MUTED = "#c5b9b0"
 DIM = "#a99c92"
 GOLD = "#f4c985"
 GOLD_BUTTON = "#9b6b3b"
-SELECTED = "#503e2e"
+SELECTED = "#534031"
 
 
 def configure_theme(window):
     window.configure(background=BACKGROUND)
+    family = "Century Gothic" if "Century Gothic" in font.families(window) else "Segoe UI"
+    font.nametofont("TkDefaultFont", root=window).configure(family=family, size=10)
+    font.nametofont("TkTextFont", root=window).configure(family=family, size=10)
     style = ttk.Style(window)
     style.theme_use("clam")
-    style.configure(".", background=BACKGROUND, foreground=TEXT, font=("Segoe UI", 10))
+    style.configure(".", background=BACKGROUND, foreground=TEXT, font=(family, 10))
     style.configure("Surface.TFrame", background=SURFACE)
     style.configure("Inset.TFrame", background=SUNKEN)
     style.configure("Wine.TFrame", background=WINE)
@@ -36,22 +39,24 @@ def configure_theme(window):
     style.configure("Surface.TLabel", background=SURFACE)
     style.configure("SurfaceMuted.TLabel", background=SURFACE, foreground=MUTED)
     style.configure("InsetMuted.TLabel", background=SUNKEN, foreground=MUTED)
-    style.configure("Wine.TLabel", background=WINE, foreground=TEXT, font=("Segoe UI Semibold", 18))
-    style.configure("Version.TLabel", background=WINE, foreground="#f2d5d9", font=("Segoe UI", 9))
-    style.configure("DialogTitle.TLabel", background=RAISED, font=("Segoe UI Semibold", 13))
-    style.configure("Heading.TLabel", background=SURFACE, font=("Segoe UI Semibold", 19))
-    style.configure("Section.TLabel", background=SURFACE, font=("Segoe UI Semibold", 11))
-    style.configure("EmptyHeading.TLabel", background=SURFACE, font=("Segoe UI Semibold", 15))
-    style.configure("AmountLabel.TLabel", background=RAISED, foreground=MUTED, font=("Segoe UI", 9))
-    style.configure("Amount.TLabel", background=RAISED, foreground=GOLD, font=("Segoe UI Semibold", 18))
-    style.configure("Incomplete.TLabel", background=RAISED, foreground=MUTED, font=("Segoe UI Semibold", 15))
-    style.configure("DetailTitle.TLabel", background=SUNKEN, font=("Segoe UI Semibold", 10))
-    style.configure("DetailAmount.TLabel", background=SUNKEN, foreground=GOLD, font=("Segoe UI Semibold", 10))
+    style.configure("Wine.TLabel", background=WINE, foreground=TEXT, font=(family, 17, "bold"))
+    style.configure("Version.TLabel", background=WINE, foreground="#f2d5d9", font=(family, 9))
+    style.configure("DialogTitle.TLabel", background=RAISED, font=(family, 13, "bold"))
+    style.configure("Heading.TLabel", background=SURFACE, font=(family, 18, "bold"))
+    style.configure("Section.TLabel", background=SURFACE, font=(family, 11, "bold"))
+    style.configure("EmptyHeading.TLabel", background=SURFACE, font=(family, 15, "bold"))
+    style.configure("AmountLabel.TLabel", background=RAISED, foreground=MUTED, font=(family, 9))
+    style.configure("Amount.TLabel", background=RAISED, foreground=GOLD, font=(family, 18, "bold"))
+    style.configure("Incomplete.TLabel", background=RAISED, foreground=MUTED, font=(family, 14, "bold"))
+    style.configure("DetailTitle.TLabel", background=SUNKEN, font=(family, 10, "bold"))
+    style.configure("DetailAmount.TLabel", background=SUNKEN, foreground=TEXT, font=(family, 10, "bold"))
+    style.configure("ItemPrice.TLabel", background=SURFACE, foreground=GOLD, font=(family, 11, "bold"))
+    style.configure("Small.TLabel", background=SURFACE, foreground=MUTED, font=(family, 9))
 
     style.configure(
         "TButton", background=CONTROL, foreground=TEXT, bordercolor=BORDER,
         lightcolor=CONTROL, darkcolor=CONTROL, focuscolor=GOLD, padding=(12, 6),
-        font=("Segoe UI Semibold", 10),
+        font=(family, 10, "bold"),
     )
     style.map(
         "TButton",
@@ -70,6 +75,25 @@ def configure_theme(window):
         bordercolor=[("disabled", BORDER), ("focus", GOLD), ("active", GOLD)],
     )
     style.configure(
+        "Tab.TButton", background=SURFACE, foreground=MUTED, bordercolor=SURFACE, lightcolor=SURFACE,
+        darkcolor=SURFACE, borderwidth=0, padding=(22, 9), font=(family, 10, "bold"),
+    )
+    style.map(
+        "Tab.TButton", background=[("pressed", SUNKEN), ("active", RAISED)],
+        foreground=[("active", GOLD)], bordercolor=[("focus", GOLD)],
+    )
+    style.configure("Active.Tab.TButton", foreground=GOLD)
+    style.configure(
+        "Settings.TButton", background=WINE, foreground=TEXT, lightcolor=WINE, darkcolor=WINE,
+        bordercolor=WINE, padding=(8, 3), font=("Segoe UI Symbol", 14),
+    )
+    style.map("Settings.TButton", background=[("disabled", WINE), ("active", "#854b52")])
+    style.configure(
+        "TEntry", background=SUNKEN, fieldbackground=SUNKEN, foreground=TEXT, bordercolor=BORDER,
+        lightcolor=SUNKEN, darkcolor=SUNKEN, insertcolor=TEXT, padding=(8, 5),
+    )
+    style.map("TEntry", bordercolor=[("focus", "#c5ada0"), ("active", "#8d7a70")])
+    style.configure(
         "TCombobox", background=CONTROL, fieldbackground=CONTROL, foreground=TEXT, bordercolor=BORDER,
         lightcolor=CONTROL, darkcolor=CONTROL, arrowcolor=MUTED, selectbackground=SELECTED,
         selectforeground=GOLD, insertcolor=GOLD, padding=(8, 5),
@@ -85,26 +109,10 @@ def configure_theme(window):
     window.option_add("*TCombobox*Listbox.foreground", TEXT)
     window.option_add("*TCombobox*Listbox.selectBackground", SELECTED)
     window.option_add("*TCombobox*Listbox.selectForeground", GOLD)
-    window.option_add("*TCombobox*Listbox.font", ("Segoe UI", 10))
+    window.option_add("*TCombobox*Listbox.font", (family, 10))
     window.option_add("*TCombobox*Listbox.highlightColor", BORDER)
     window.option_add("*TCombobox*Listbox.highlightBackground", BORDER)
 
-    style.configure(
-        "Treeview", background=SURFACE, fieldbackground=SURFACE, foreground=TEXT, rowheight=36,
-        bordercolor=BORDER, lightcolor=SURFACE, darkcolor=SURFACE, borderwidth=0, relief="flat",
-    )
-    style.map("Treeview", background=[("selected", SELECTED)], foreground=[("selected", GOLD)])
-    style.configure("History.Treeview", background=SUNKEN, fieldbackground=SUNKEN, rowheight=40, indent=6)
-    style.configure(
-        "Treeview.Heading", background=RAISED, foreground=MUTED, bordercolor=RAISED,
-        lightcolor=RAISED, darkcolor=RAISED, font=("Segoe UI Semibold", 9), padding=(7, 7),
-    )
-    style.map("Treeview.Heading", background=[("active", RAISED), ("pressed", RAISED)])
-    style.configure(
-        "Vertical.TScrollbar", background="#6c6057", troughcolor=SUNKEN, bordercolor=SUNKEN,
-        lightcolor="#6c6057", darkcolor="#6c6057", arrowcolor=MUTED, arrowsize=9, gripcount=0,
-    )
-    style.map("Vertical.TScrollbar", background=[("pressed", "#ac9481"), ("active", "#897668")])
 
 
 def dark_caption(window):

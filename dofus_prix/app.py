@@ -4,17 +4,17 @@ import sqlite3
 import sys
 import tkinter as tk
 from datetime import datetime
-from decimal import Decimal
 from pathlib import Path
-from queue import Empty, Queue
+from queue import Empty, LifoQueue, Queue
 from threading import Thread
 from tkinter import ttk
 
 from . import VERSION
 from .catalog import fetch_icon, load_catalog, refresh_catalog
-from .model import Recipe, Store, clean_name, kamas, key
+from .model import Prices, Recipe, Store, clean_name, craft_cost, format_amount, key
 from .scan import scan_frame
-from .theme import BORDER, RAISED, configure_theme, dark_caption, dialog_shell, show_dialog
+from .theme import BORDER, GOLD, RAISED, WINE_EDGE, configure_theme, dark_caption, dialog_shell, show_dialog
+from .widgets import Amount, MoneyLabel, Row, RowList, kama_icon
 from .windows import game_windows, watch
 
 
@@ -22,8 +22,8 @@ def local_date(value):
     return datetime.fromisoformat(value).astimezone().strftime("%d/%m/%Y à %H:%M")
 
 
-def buy_label(quote):
-    return f"{kamas(quote[0])} pour ×{quote[1]}" if quote else "—"
+def lot_note(quantity):
+    return f"Lot de {format_amount(quantity)}" if quantity > 1 else ""
 
 
 class App:
@@ -40,116 +40,147 @@ class App:
         self.icon_images = {}
         self.item_images = {}
         self.requested_icons = set()
-        self.icon_jobs = Queue()
+        self.icon_jobs = LifoQueue()
         self.icon_results = Queue()
         self.name = None
         self.item_id = None
-        self.rows = {}
-        self.row_items = {}
-        self.history_names = {}
-        self.root.title(f"Dofus Prix {VERSION}")
-        self.root.geometry("1020x744")
-        self.root.minsize(860, 630)
-        self.root.protocol("WM_DELETE_WINDOW", self.close)
+        self.ingredient_rows = []
+        self.prices = {}
+        self.catalog_costs = {}
+        self.active_tab = None
+        root.title(f"Dofus Prix {VERSION}")
+        root.geometry("1050x780")
+        root.minsize(820, 640)
+        root.protocol("WM_DELETE_WINDOW", self.close)
         configure_theme(root)
+        self.currency = kama_icon(root)
 
-        servers = store.servers()
-        self.server = tk.StringVar(root, servers[0] if len(servers) == 1 else "")
-        self.status = tk.StringVar(root, "Sélectionnez le serveur utilisé dans Dofus.")
+        self.server = tk.StringVar(root, store.active_server())
+        self.server_caption = tk.StringVar(root)
+        self.status = tk.StringVar(root, "Sélectionnez un serveur dans les paramètres.")
         self.catalog_status = tk.StringVar(root, "Chargement du catalogue…")
+        self.query = tk.StringVar(root)
+        self.catalog_count = tk.StringVar(root)
         self.title = tk.StringVar(root)
         self.item_metadata = tk.StringVar(root)
         self.recipe_state = tk.StringVar(root)
-        self.craft_hdv = tk.StringVar(root, "—")
-        self.craft_average = tk.StringVar(root, "—")
+        self.item_lot = tk.StringVar(root)
         self.detail_title = tk.StringVar(root)
-        self.detail_offers = tk.StringVar(root)
-        self.detail_average = tk.StringVar(root)
         self.detail_average_date = tk.StringVar(root)
         self.hover = tk.StringVar(root)
 
-        self.build_layout(servers)
+        self.build_layout()
+        self.show_page("Comparaison")
         self.root.after_idle(lambda: dark_caption(self.root))
-        self.server.trace_add("write", self.refresh_history)
-        self.refresh_history()
-        Thread(target=self.load_icons, daemon=True).start()
+        self.server.trace_add("write", self.server_changed)
+        self.query.trace_add("write", lambda *_: self.refresh_catalog_view(reset=True))
+        self.server_changed()
+        for _ in range(3):
+            Thread(target=self.load_icons, daemon=True).start()
         self.root.after(120, self.apply_icons)
         self.run_job(lambda: load_catalog(self.data_path / "catalogue.json"), self.loaded_catalog,
                      lambda _: self.update_catalog())
 
-    def build_layout(self, servers):
-        header = ttk.Frame(self.root, style="Wine.TFrame", padding=(18, 8))
+    def build_layout(self):
+        header = ttk.Frame(self.root, style="Wine.TFrame", padding=(16, 5))
         header.pack(fill="x")
         ttk.Label(header, text="Dofus Prix", style="Wine.TLabel").pack(side="left")
-        ttk.Label(header, text=VERSION, style="Version.TLabel").pack(side="right")
-        ttk.Separator(self.root, style="Wine.TSeparator").pack(fill="x")
+        self.settings_button = ttk.Button(header, text="⚙", style="Settings.TButton", width=3, command=self.settings)
+        self.settings_button.pack(side="right")
+        ttk.Label(header, text=VERSION, style="Version.TLabel").pack(side="right", padx=(0, 9))
+        tk.Frame(self.root, background=WINE_EDGE, height=1).pack(fill="x")
 
-        toolbar = ttk.Frame(self.root, style="Surface.TFrame", padding=(18, 9))
+        toolbar = ttk.Frame(self.root, style="Surface.TFrame", padding=(16, 8))
         toolbar.pack(fill="x")
-        ttk.Label(toolbar, text="Serveur", style="SurfaceMuted.TLabel").pack(side="left", padx=(0, 9))
-        self.server_box = ttk.Combobox(toolbar, textvariable=self.server, values=servers, width=21)
-        self.server_box.pack(side="left")
+        ttk.Label(toolbar, textvariable=self.server_caption, style="SurfaceMuted.TLabel").pack(side="left")
         self.capture_button = ttk.Button(
             toolbar, text="Démarrer la lecture", command=self.toggle_reader, style="Accent.TButton", state="disabled",
         )
         self.capture_button.pack(side="right")
 
-        footer = ttk.Frame(self.root, style="Surface.TFrame", padding=(18, 8))
-        footer.pack(side="bottom", fill="x")
-        catalogue = ttk.Frame(footer, style="Surface.TFrame")
-        catalogue.pack(side="right", padx=(12, 0))
-        ttk.Label(catalogue, textvariable=self.catalog_status, style="SurfaceMuted.TLabel").pack(side="left", padx=(0, 10))
-        self.refresh_button = ttk.Button(catalogue, text="Actualiser le catalogue", command=self.update_catalog)
-        self.refresh_button.pack(side="right")
-        status = ttk.Label(footer, textvariable=self.status, style="SurfaceMuted.TLabel", wraplength=400, justify="left")
-        status.pack(side="left", fill="x", expand=True)
-        status.bind("<Configure>", lambda event: status.configure(wraplength=max(200, event.width)))
-        ttk.Separator(self.root).pack(side="bottom", fill="x")
+        tabs = ttk.Frame(self.root, style="Surface.TFrame", padding=(16, 0))
+        tabs.pack(fill="x")
+        self.tabs = {}
+        for label in ("Comparaison", "Catalogue", "Historique"):
+            panel = ttk.Frame(tabs, style="Surface.TFrame")
+            panel.pack(side="left", padx=(0, 2))
+            button = ttk.Button(panel, text=label.upper(), command=lambda page=label: self.show_page(page),
+                                style="Tab.TButton")
+            button.pack(fill="x")
+            line = tk.Frame(panel, height=2, background=BORDER)
+            line.pack(fill="x")
+            self.tabs[label] = (button, line)
 
-        content = ttk.Frame(self.root, padding=(18, 14))
-        content.pack(fill="both", expand=True)
-        content.columnconfigure(1, weight=1)
-        content.rowconfigure(0, weight=1)
-        self.build_history(content)
-        self.build_comparison(content)
+        footer = ttk.Frame(self.root, style="Surface.TFrame", padding=(16, 8))
+        footer.pack(side="bottom", fill="x")
+        ttk.Label(footer, textvariable=self.catalog_status, style="Small.TLabel").pack(side="right", padx=(10, 0))
+        status = ttk.Label(footer, textvariable=self.status, style="Small.TLabel", wraplength=430, justify="left")
+        status.pack(side="left", fill="x", expand=True)
+        status.bind("<Configure>", lambda event: status.configure(wraplength=max(180, event.width)))
+        tk.Frame(self.root, height=1, background=BORDER).pack(side="bottom", fill="x")
+
+        page_frame = ttk.Frame(self.root, padding=(14, 11))
+        page_frame.pack(fill="both", expand=True)
+        self.pages = {
+            label: ttk.Frame(page_frame, style="Surface.TFrame")
+            for label in self.tabs
+        }
+        self.build_comparison(self.pages["Comparaison"])
+        self.build_catalog(self.pages["Catalogue"])
+        self.build_history(self.pages["Historique"])
+
+    def show_page(self, label):
+        if self.active_tab == label:
+            return
+        if self.active_tab:
+            self.pages[self.active_tab].pack_forget()
+        for name, (button, line) in self.tabs.items():
+            button.configure(style="Active.Tab.TButton" if name == label else "Tab.TButton")
+            line.configure(background=GOLD if name == label else BORDER)
+        self.active_tab = label
+        self.pages[label].pack(fill="both", expand=True)
+
+    def build_catalog(self, parent):
+        controls = ttk.Frame(parent, style="Surface.TFrame", padding=(12, 9))
+        controls.pack(fill="x")
+        ttk.Label(controls, text="Recherche", style="SurfaceMuted.TLabel").pack(side="left", padx=(0, 8))
+        search = ttk.Entry(controls, textvariable=self.query, width=30)
+        search.pack(side="left")
+        ttk.Button(controls, text="Effacer", command=lambda: self.query.set("")).pack(side="left", padx=(6, 0))
+        self.refresh_button = ttk.Button(controls, text="Actualiser", command=self.update_catalog)
+        self.refresh_button.pack(side="right")
+        ttk.Label(controls, textvariable=self.catalog_count, style="Small.TLabel").pack(side="right", padx=(8, 12))
+        self.catalog_list = RowList(
+            parent, (("Prix moyen", 139), ("Prix HDV", 149), ("Prix craft", 149)),
+            self.catalog_row, self.currency, open_item=self.open_catalog_item,
+        )
+        self.catalog_list.pack(fill="both", expand=True, padx=10)
+        ttk.Label(
+            parent, text="▤ Ingrédient de recette     ⚒ Fabricable      ·      Prix craft calculé avec les offres HDV",
+            style="Small.TLabel", padding=(12, 9),
+        ).pack(anchor="w")
 
     def build_history(self, parent):
-        sidebar = ttk.Frame(parent, style="Surface.TFrame", padding=(1, 0, 1, 1))
-        sidebar.grid(row=0, column=0, sticky="ns", padx=(0, 14))
-        ttk.Label(
-            sidebar, text="Historique", style="Section.TLabel", padding=(12, 10),
-        ).pack(fill="x")
-        ttk.Separator(sidebar).pack(fill="x")
-        listing = ttk.Frame(sidebar, style="Inset.TFrame")
-        listing.pack(fill="both", expand=True)
-        self.history = ttk.Treeview(listing, style="History.Treeview", show="tree", selectmode="browse", height=12)
-        self.history.column("#0", width=224, stretch=False)
-        history_scroll = ttk.Scrollbar(listing, orient="vertical", command=self.history.yview)
-        history_scroll.pack(side="right", fill="y")
-        self.history.configure(yscrollcommand=history_scroll.set)
-        self.history.pack(side="left", fill="both", expand=True)
-        self.history.bind("<<TreeviewSelect>>", self.select_history)
-        self.history_empty = ttk.Label(
-            listing, style="InsetMuted.TLabel", justify="center", wraplength=168, padding=(6, 6),
+        self.history_hint = ttk.Label(parent, style="SurfaceMuted.TLabel", padding=(12, 9))
+        self.history_hint.pack(anchor="w")
+        self.history = RowList(
+            parent, (("Dernière lecture", 187),), self.history_row,
+            self.currency, open_item=self.open_history_item,
         )
+        self.history.pack(fill="both", expand=True, padx=10, pady=(0, 10))
 
     def build_comparison(self, parent):
-        main = ttk.Frame(parent, style="Surface.TFrame")
-        main.grid(row=0, column=1, sticky="nsew")
-        self.empty = ttk.Frame(main, style="Surface.TFrame", padding=20)
+        self.empty = ttk.Frame(parent, style="Surface.TFrame", padding=20)
+        ttk.Label(self.empty, text="Aucun objet sélectionné", style="EmptyHeading.TLabel").pack(pady=(0, 6))
         ttk.Label(
-            self.empty, text="Aucun objet sélectionné", style="EmptyHeading.TLabel",
-        ).pack(pady=(0, 6))
-        ttk.Label(
-            self.empty, text="Affichez un objet en jeu ou choisissez-le dans l’historique.",
-            style="SurfaceMuted.TLabel", wraplength=355, justify="center",
+            self.empty, text="Affichez un objet en jeu ou ouvrez sa fiche dans le catalogue.",
+            style="SurfaceMuted.TLabel", justify="center",
         ).pack()
-        self.empty.place(relx=.5, rely=.44, anchor="center")
+        self.empty.place(relx=.5, rely=.43, anchor="center")
 
-        self.comparison = ttk.Frame(main, style="Surface.TFrame")
+        self.comparison = ttk.Frame(parent, style="Surface.TFrame")
         self.comparison.columnconfigure(0, weight=1)
-        self.comparison.rowconfigure(2, weight=1)
-        overview = ttk.Frame(self.comparison, style="Surface.TFrame", padding=(12, 10))
+        overview = ttk.Frame(self.comparison, style="Surface.TFrame", padding=(12, 9))
         overview.grid(row=0, column=0, sticky="ew")
         tile = tk.Frame(overview, width=72, height=72, background=RAISED, highlightbackground=BORDER, highlightthickness=1)
         tile.pack(side="left", padx=(0, 12))
@@ -157,257 +188,269 @@ class App:
         self.item_art = tk.Label(tile, background=RAISED, borderwidth=0, highlightthickness=0)
         self.item_art.pack(fill="both", expand=True)
         heading = ttk.Frame(overview, style="Surface.TFrame")
-        heading.pack(side="left", fill="x", expand=True)
-        self.item_title = ttk.Label(heading, textvariable=self.title, style="Heading.TLabel", wraplength=430)
-        self.item_title.pack(anchor="w")
-        heading.bind("<Configure>", lambda event: self.item_title.configure(wraplength=max(200, event.width)))
+        heading.pack(side="left", fill="both", expand=True)
+        title = ttk.Label(heading, textvariable=self.title, style="Heading.TLabel", wraplength=380)
+        title.pack(anchor="w")
+        heading.bind("<Configure>", lambda event: title.configure(wraplength=max(170, event.width - 4)))
         ttk.Label(heading, textvariable=self.item_metadata, style="SurfaceMuted.TLabel").pack(anchor="w")
-        ttk.Label(heading, textvariable=self.recipe_state, style="SurfaceMuted.TLabel").pack(anchor="w")
+        ttk.Label(heading, textvariable=self.recipe_state, style="Small.TLabel").pack(anchor="w")
 
-        self.cost_cards = ttk.Frame(self.comparison, style="Surface.TFrame", padding=(12, 0, 12, 10))
+        prices = ttk.Frame(overview, style="Surface.TFrame")
+        prices.pack(side="right", anchor="e", padx=(9, 0))
+        self.item_average = MoneyLabel(prices, self.currency, style="ItemPrice.TLabel")
+        self.item_average.pack(anchor="e")
+        self.item_market = MoneyLabel(prices, self.currency, style="ItemPrice.TLabel")
+        self.item_market.pack(anchor="e")
+        ttk.Label(prices, textvariable=self.item_lot, style="Small.TLabel").pack(anchor="e")
+
+        self.cost_cards = ttk.Frame(self.comparison, style="Surface.TFrame", padding=(12, 0, 12, 8))
         self.cost_cards.grid(row=1, column=0, sticky="ew")
         self.cost_cards.columnconfigure((0, 1), weight=1, uniform="prices")
         self.cost_labels = []
-        for column, (label, amount) in enumerate((
-            ("Fabrication en HDV", self.craft_hdv),
-            ("Fabrication aux prix moyens", self.craft_average),
-        )):
+        for column, label in enumerate(("Fabrication aux prix HDV", "Fabrication aux prix moyens estimés")):
             card = ttk.Frame(self.cost_cards, style="Raised.TFrame", padding=(10, 5))
             card.grid(row=0, column=column, padx=(0, 4) if column == 0 else (4, 0), sticky="ew")
             ttk.Label(card, text=label, style="AmountLabel.TLabel").pack(anchor="w")
-            value = ttk.Label(card, textvariable=amount, style="Incomplete.TLabel")
+            value = MoneyLabel(card, self.currency, style="Incomplete.TLabel")
             value.pack(anchor="w")
             self.cost_labels.append(value)
 
-        table_frame = ttk.Frame(self.comparison, style="Surface.TFrame", padding=(12, 0))
-        table_frame.grid(row=2, column=0, sticky="nsew")
-        self.table = ttk.Treeview(
-            table_frame, columns=("quantity", "market", "average"), show=("tree", "headings"), selectmode="browse",
-            height=6,
+        self.table = RowList(
+            self.comparison, (("Quantité", 71), ("Prix HDV", 151), ("Prix moyen estimé", 157)),
+            self.ingredient_row, self.currency, name_heading="Ingrédient", select_item=self.show_ingredient,
         )
-        for column, label, width, minimum, anchor in (
-            ("#0", "Objet ou ingrédient", 205, 168, "w"),
-            ("quantity", "Besoin", 67, 59, "center"),
-            ("market", "Achat en HDV", 160, 143, "e"),
-            ("average", "Moyenne estimée", 132, 123, "e"),
-        ):
-            self.table.heading(column, text=label, anchor=anchor)
-            self.table.column(column, width=width, minwidth=minimum, anchor=anchor, stretch=column == "#0")
-        self.table.tag_configure("target", background=RAISED)
-        self.table.tag_configure("alternate", background="#292623")
-        table_scroll = ttk.Scrollbar(table_frame, orient="vertical", command=self.table.yview)
-        table_scroll.pack(side="right", fill="y")
-        self.table.configure(yscrollcommand=table_scroll.set)
-        self.table.pack(side="left", fill="both", expand=True)
-        self.table.bind("<<TreeviewSelect>>", self.show_details)
+        self.table.grid(row=2, column=0, sticky="nsew", padx=12)
         self.build_details(self.comparison)
 
     def build_details(self, parent):
-        details = ttk.Frame(parent, style="Inset.TFrame", padding=(10, 7))
+        details = ttk.Frame(parent, style="Inset.TFrame", padding=(10, 6))
         details.grid(row=3, column=0, sticky="ew", padx=12, pady=(8, 0))
-        details.columnconfigure(0, weight=3, uniform="details")
-        details.columnconfigure(1, weight=2, uniform="details")
+        details.columnconfigure(0, weight=1)
         heading = ttk.Label(details, textvariable=self.detail_title, style="DetailTitle.TLabel")
         heading.grid(row=0, column=0, sticky="w", pady=(0, 3))
-        self.hover_label = ttk.Label(details, textvariable=self.hover, style="InsetMuted.TLabel")
-        self.hover_label.grid(row=0, column=1, sticky="e", padx=(8, 0), pady=(0, 3))
-        offers = ttk.Label(details, textvariable=self.detail_offers, style="InsetMuted.TLabel", justify="left")
-        offers.grid(row=1, column=0, sticky="nw")
-        mean = ttk.Frame(details, style="Inset.TFrame")
-        mean.grid(row=1, column=1, sticky="ne", padx=(8, 0))
-        average = ttk.Label(mean, textvariable=self.detail_average, style="DetailAmount.TLabel", justify="right")
-        average.pack(anchor="e")
-        ttk.Label(mean, textvariable=self.detail_average_date, style="InsetMuted.TLabel").pack(anchor="e")
-
-        def resize(event):
-            left = max(140, int(event.width * .58) - 16)
-            right = max(100, int(event.width * .39) - 12)
-            heading.configure(wraplength=left)
-            offers.configure(wraplength=left)
-            self.hover_label.configure(wraplength=right)
-            average.configure(wraplength=right)
-
-        details.bind("<Configure>", resize)
+        ttk.Label(details, textvariable=self.hover, style="InsetMuted.TLabel").grid(row=0, column=1, sticky="e")
+        self.detail_offers = ttk.Frame(details, style="Inset.TFrame")
+        self.detail_offers.grid(row=1, column=0, sticky="nw")
+        estimate = ttk.Frame(details, style="Inset.TFrame")
+        estimate.grid(row=1, column=1, sticky="ne", padx=(8, 0))
+        self.detail_average = MoneyLabel(estimate, self.currency, style="DetailAmount.TLabel")
+        self.detail_average.pack(anchor="e")
+        ttk.Label(estimate, textvariable=self.detail_average_date, style="InsetMuted.TLabel").pack(anchor="e")
         ttk.Label(
-            parent, text="Coût HDV calculé avec des lots rachetés au prix relevé.", style="SurfaceMuted.TLabel",
+            parent, text="Coût HDV calculé avec des lots rachetés au prix relevé.", style="Small.TLabel",
         ).grid(row=4, column=0, sticky="w", padx=12, pady=(5, 8))
 
-    def refresh_history(self, *_):
-        children = self.history.get_children()
-        if children:
-            self.history.delete(*children)
-        self.history_names.clear()
-        for identifier, name, seen in self.store.history(self.server.get()):
-            item_id = int(identifier[3:]) if identifier.startswith("id:") else None
-            item = self.resolve_item(name, item_id)
-            row = self.history.insert("", "end", text=name, image=self.icon(item))
-            self.history_names[row] = (name, item_id, seen)
-        if self.history_names:
-            self.history_empty.place_forget()
+    def refresh_catalog_view(self, *, reset=False):
+        rows = self.catalog.search(self.query.get()) if self.catalog else []
+        self.catalog_list.set_rows(rows, reset=reset)
+        self.catalog_count.set(f"{format_amount(len(rows))} objets" if self.catalog else "Catalogue en cours de chargement")
+
+    def refresh_readings(self):
+        self.prices = self.store.server_prices(self.server.get()) if self.server.get() else {}
+        self.catalog_costs.clear()
+        history = self.store.history(self.server.get())
+        rows = [
+            (name, int(identifier[3:]) if identifier.startswith("id:") else None, seen)
+            for identifier, name, seen in history
+        ]
+        self.history.set_rows(rows)
+        if rows:
+            self.history_hint.configure(text="Double-cliquez sur un objet pour ouvrir sa fiche.")
+        elif self.server.get():
+            self.history_hint.configure(text="Aucun objet relevé sur ce serveur.")
         else:
-            empty_text = "Aucun objet relevé sur ce serveur."
-            if not clean_name(self.server.get()):
-                empty_text = "Sélectionnez un serveur pour afficher l’historique."
-            self.history_empty.configure(text=empty_text)
-            self.history_empty.place(relx=.5, rely=.15, anchor="center")
-        if _:
-            self.display(None)
+            self.history_hint.configure(text="Sélectionnez un serveur dans les paramètres.")
+        self.catalog_list.refresh()
 
-    def focus_item(self, name, item_id):
-        for row, (candidate, candidate_id, _) in self.history_names.items():
-            if candidate_id == item_id and key(candidate) == key(name):
-                self.history.selection_set(row)
-                self.history.see(row)
-                break
+    def server_changed(self, *_):
+        server = self.server.get()
+        self.server_caption.set(f"Serveur · {server}" if server else "Serveur à configurer")
+        if server:
+            self.status.set("Démarrez la lecture, puis affichez un objet en jeu.")
+        else:
+            self.status.set("Sélectionnez un serveur dans les paramètres.")
+        self.refresh_readings()
+        if self.name:
+            self.display(self.name, self.item_id)
 
-    def select_history(self, _event=None):
-        selected = self.history.selection()
-        if selected and selected[0] in self.history_names:
-            name, item_id, seen = self.history_names[selected[0]]
-            if (self.name, self.item_id) != (name, item_id):
-                self.display(name, item_id)
-            if self.reader is None:
-                self.status.set(f"Dernière identification le {local_date(seen)}")
+    def history_row(self, entry):
+        name, item_id, seen = entry
+        return Row(name, self.icon(self.resolve_item(name, item_id)), (local_date(seen),))
+
+    def catalog_row(self, item_id):
+        item = self.catalog.items[item_id]
+        prices = self.get_prices(item.name, item.id)
+        quote = prices.buy(1)
+        recipe = self.catalog.recipes.get(item.id)
+        craft = Amount()
+        if recipe:
+            if item_id not in self.catalog_costs:
+                quantity, ingredients = recipe
+                quotes = [
+                    self.get_prices(self.catalog.items[part].name, part).buy(count)
+                    for part, count in ingredients
+                ]
+                cost = craft_cost((quote, None) for quote in quotes).market
+                self.catalog_costs[item_id] = Amount(
+                    cost, f"Production : {format_amount(quantity)}" if quantity > 1 else "", "Incomplet",
+                )
+            craft = self.catalog_costs[item_id]
+        badges = "  ".join(
+            marker for marker, present in (("▤", item.id in self.catalog.ingredients), ("⚒", recipe)) if present
+        )
+        market = Amount(quote[0], lot_note(quote[1])) if quote else Amount()
+        return Row(
+            item.name or f"Objet nº {item.id}", self.icon(item),
+            (Amount(prices.estimated(1)), market, craft),
+            badges,
+        )
+
+    def open_catalog_item(self, item_id):
+        item = self.catalog.items[item_id]
+        self.open_item(item.name or f"Objet nº {item.id}", item.id)
+
+    def open_history_item(self, entry):
+        name, item_id, seen = entry
+        self.open_item(name, item_id)
+        if not self.reader:
+            self.status.set(f"Dernière identification le {local_date(seen)}")
+
+    def open_item(self, name, item_id):
+        self.show_page("Comparaison")
+        self.display(name, item_id)
 
     def resolve_item(self, name, item_id):
         if self.catalog:
             return self.catalog.items.get(item_id) if item_id is not None else self.catalog.identify(name)
         return None
 
+    def get_prices(self, name, item_id=None):
+        row = self.prices.get(self.store.item_key(name, item_id))
+        if row is not None:
+            return row
+        if item_id is not None and self.catalog and self.catalog.identify(name):
+            return self.prices.get(key(name), Prices())
+        return Prices()
+
+    def recipe_for(self, name, item_id, item):
+        if item:
+            recipe = self.catalog.recipes.get(item.id)
+            if not recipe:
+                return False
+            quantity, parts = recipe
+            return quantity, [
+                (self.catalog.items[part].name or f"Objet nº {part}", part, count) for part, count in parts
+            ]
+        old_recipe = self.store.recipe(name) if item_id is None else None
+        if isinstance(old_recipe, Recipe):
+            return old_recipe.quantity, [(part, None, count) for part, count in old_recipe.ingredients]
+        return old_recipe
+
     def display(self, name, item_id=None, highlight=None):
         self.name = name
         self.item_id = item_id
-        if name:
-            self.empty.place_forget()
-            self.comparison.pack(fill="both", expand=True)
-        else:
-            self.comparison.pack_forget()
-            self.empty.place(relx=.5, rely=.44, anchor="center")
-        self.title.set(name or "")
-        children = self.table.get_children()
-        if children:
-            self.table.delete(*children)
-        self.rows.clear()
-        self.row_items.clear()
-        self.recipe_state.set("")
-        self.hover.set("")
-        self.set_craft_costs("—", "—")
-        self.show_details()
         if not name:
+            self.comparison.pack_forget()
+            self.empty.place(relx=.5, rely=.43, anchor="center")
             return
-
-        catalog_item = self.resolve_item(name, item_id)
-        self.item_art.configure(image=self.icon(catalog_item, full_size=True))
+        self.empty.place_forget()
+        self.comparison.pack(fill="both", expand=True)
+        self.title.set(name)
+        self.hover.set("")
+        item = self.resolve_item(name, item_id)
+        self.item_art.configure(image=self.icon(item, full_size=True))
         metadata = []
-        if catalog_item:
-            if catalog_item.level is not None:
-                metadata.append(f"Niveau {catalog_item.level}")
-            if catalog_item.kind:
-                metadata.append(catalog_item.kind)
+        if item and item.level is not None:
+            metadata.append(f"Niveau {item.level}")
+        if item and item.kind:
+            metadata.append(item.kind)
         self.item_metadata.set(" · ".join(metadata))
-        if catalog_item:
-            recipe = self.catalog.recipes.get(catalog_item.id, False)
-            if recipe:
-                output, parts = recipe
-                ingredients = [
-                    (self.catalog.items[part].name or f"Objet nº {part}", part, count) for part, count in parts
-                ]
-        else:
-            recipe = self.store.recipe(name) if item_id is None else None
-            if isinstance(recipe, Recipe):
-                output = recipe.quantity
-                ingredients = [(part, None, count) for part, count in recipe.ingredients]
+        recipe = self.recipe_for(name, item_id, item)
+        output, ingredients = recipe if recipe else (1, ())
+        prices = self.get_prices(name, item_id)
+        target_quote = prices.buy(output)
+        estimate_label = "Prix moyen : " if output == 1 else f"Prix moyen ({format_amount(output)} objets) : "
+        self.item_average.show(prices.estimated(output), prefix=estimate_label, empty="Prix moyen : —")
+        self.item_market.show(target_quote[0] if target_quote else None, prefix="Prix HDV : ", empty="Prix HDV : —")
+        lot = ""
+        if target_quote:
+            lot = lot_note(target_quote[1]) if output == 1 else f"Quantité achetée : {format_amount(target_quote[1])}"
+        self.item_lot.set(lot)
 
-        self.table.configure(height=6 if recipe else 1)
-        self.comparison.rowconfigure(2, weight=1 if recipe else 0)
-        if recipe is False:
-            self.cost_cards.grid_remove()
+        self.ingredient_rows = []
+        highlighted = None
+        for part, part_id, quantity in ingredients:
+            part_prices = self.get_prices(part, part_id)
+            market, estimated = part_prices.buy(quantity), part_prices.estimated(quantity)
+            if highlight is not None and highlight == part_id:
+                highlighted = len(self.ingredient_rows)
+                self.hover.set(f"Dernier ingrédient lu · {part}")
+            self.ingredient_rows.append((part, part_id, quantity, part_prices, market, estimated))
+        rows = list(range(len(self.ingredient_rows)))
+        self.table.set_rows(rows, reset=True)
+        self.comparison.rowconfigure(2, weight=1 if rows else 0)
+        if rows:
+            self.table.grid()
         else:
-            self.cost_cards.grid()
-        target_row, _, _ = self.add_row(name, item_id, output if recipe else 1, tag="target")
-        self.table.selection_set(target_row)
-        self.show_details()
-        if recipe is None:
-            self.recipe_state.set("Recette indisponible")
-            self.set_craft_costs("Incomplet", "Incomplet")
-            return
+            self.table.grid_remove()
         if recipe is False:
             self.recipe_state.set("Objet sans recette")
-            return
-
-        self.recipe_state.set(f"Recette pour ×{output} · {len(ingredients)} ingrédients")
-        market_total, average_total = 0, Decimal(0)
-        market_missing, average_missing = 0, 0
-        for index, (ingredient, part_id, quantity) in enumerate(ingredients):
-            tag = "alternate" if index % 2 == 0 else ""
-            row, market, average = self.add_row(ingredient, part_id, quantity, tag=tag)
-            if highlight is not None and highlight == part_id:
-                self.table.selection_set(row)
-                self.table.see(row)
-                self.hover.set(f"Dernier ingrédient lu · {ingredient}")
-            if market is None:
-                market_missing += 1
-            else:
-                market_total += market[0]
-            if average is None:
-                average_missing += 1
-            else:
-                average_total += average
-        self.set_craft_costs(
-            f"Incomplet ({market_missing})" if market_missing else kamas(market_total),
-            f"Incomplet ({average_missing})" if average_missing else kamas(average_total),
-        )
-        self.show_details()
-
-    def set_craft_costs(self, market, average):
-        self.craft_hdv.set(market)
-        self.craft_average.set(average)
-        for label, amount in zip(self.cost_labels, (market, average)):
-            label.configure(style="Amount.TLabel" if amount.endswith(" k") else "Incomplete.TLabel")
-
-    def add_row(self, name, item_id, quantity, *, tag=""):
-        catalog_item = self.resolve_item(name, item_id)
-        prices = self.store.prices(self.server.get(), name, item_id)
-        if (item_id is not None and not prices.average_at and prices.offers is None
-                and self.catalog and self.catalog.identify(name)):
-            prices = self.store.prices(self.server.get(), name)
-        market = prices.buy(quantity)
-        average = prices.estimated(quantity)
-        item = self.table.insert(
-            "", "end", text=name, image=self.icon(catalog_item),
-            values=(f"×{quantity}", buy_label(market), kamas(average)), tags=(tag,) if tag else (),
-        )
-        self.rows[item] = (name, prices)
-        self.row_items[item] = catalog_item
-        return item, market, average
-
-    def show_details(self, _event=None):
-        selected = self.table.selection()
-        if not selected or selected[0] not in self.rows:
-            self.detail_title.set("Sélectionnez une ligne pour voir les relevés.")
-            self.detail_offers.set("")
-            self.detail_average.set("")
-            self.detail_average_date.set("")
-            return
-        name, prices = self.rows[selected[0]]
-        if prices.offers:
-            market = "\n".join(
-                f"×{size} · {kamas(total)}  |  {local_date(seen)}"
-                for size, (total, seen) in sorted(prices.offers.items())
-            )
-        elif prices.no_offers_at:
-            market = f"Aucune offre affichée le {local_date(prices.no_offers_at)}"
+            self.cost_cards.grid_remove()
+        elif recipe is None:
+            self.recipe_state.set("Recette indisponible")
+            self.cost_cards.grid()
+            self.set_craft_costs(None, None)
         else:
-            market = "Offres à relever"
-        average_date = ""
-        average = "Prix moyen à relever"
-        if prices.average is not None:
-            average = f"Moyenne · {kamas(prices.average)} pour ×{prices.average_quantity}"
-            average_date = local_date(prices.average_at)
+            unit = "objet produit" if output == 1 else "objets produits"
+            self.recipe_state.set(f"Recette · {format_amount(output)} {unit} · {len(ingredients)} ingrédients")
+            self.cost_cards.grid()
+            costs = craft_cost((market, estimated) for _, _, _, _, market, estimated in self.ingredient_rows)
+            self.set_craft_costs(costs.market, costs.estimated, costs.missing_market, costs.missing_estimated)
+        if highlighted is not None:
+            self.table.select(highlighted, reveal=True, notify=True)
+        else:
+            self.show_details(name, prices)
+
+    def set_craft_costs(self, market, estimate, missing_market=0, missing_estimate=0):
+        for label, amount, missing in zip(self.cost_labels, (market, estimate), (missing_market, missing_estimate)):
+            label.configure(style="Amount.TLabel" if amount is not None else "Incomplete.TLabel")
+            incomplete = f"Incomplet ({missing})" if missing else "Incomplet"
+            label.show(amount, empty=incomplete)
+
+    def ingredient_row(self, index):
+        name, item_id, quantity, _, market, estimated = self.ingredient_rows[index]
+        note = f"{format_amount(market[1])} achetés" if market and market[1] != quantity else ""
+        return Row(name, self.icon(self.resolve_item(name, item_id)),
+                   (format_amount(quantity), Amount(market[0] if market else None, note), Amount(estimated)))
+
+    def show_ingredient(self, index):
+        if index is not None:
+            name, _, _, prices, _, _ = self.ingredient_rows[index]
+            self.show_details(name, prices)
+
+    def show_details(self, name, prices):
         self.detail_title.set(f"Relevés · {name}")
-        self.detail_offers.set(market)
-        self.detail_average.set(average)
-        self.detail_average_date.set(average_date)
+        for child in self.detail_offers.winfo_children():
+            child.destroy()
+        if prices.offers:
+            for index, (size, (amount, seen)) in enumerate(sorted(prices.offers.items())):
+                ttk.Label(self.detail_offers, text=f"Lot de {format_amount(size)}", style="InsetMuted.TLabel").grid(
+                    row=index, column=0, sticky="w", padx=(0, 9),
+                )
+                price = MoneyLabel(self.detail_offers, self.currency, style="DetailAmount.TLabel")
+                price.show(amount)
+                price.grid(row=index, column=1, sticky="e", padx=(0, 10))
+                ttk.Label(self.detail_offers, text=local_date(seen), style="InsetMuted.TLabel").grid(
+                    row=index, column=2, sticky="w",
+                )
+        else:
+            message = "Offres à relever"
+            if prices.no_offers_at:
+                message = f"Aucune offre affichée le {local_date(prices.no_offers_at)}"
+            ttk.Label(self.detail_offers, text=message, style="InsetMuted.TLabel").grid(sticky="w")
+
+        self.detail_average.show(prices.estimated(1), prefix="Prix moyen : ", empty="Prix moyen à relever")
+        self.detail_average_date.set(local_date(prices.average_at) if prices.average_at else "")
 
     def run_job(self, work, on_success, on_error):
         result = Queue(maxsize=1)
@@ -441,10 +484,10 @@ class App:
 
     def use_catalog(self, catalog):
         self.catalog = catalog
-        self.refresh_history()
+        self.refresh_catalog_view()
+        self.refresh_readings()
         if self.name:
             self.display(self.name, self.item_id)
-            self.focus_item(self.name, self.item_id)
         if not self.starting:
             self.capture_button.state(["!disabled"])
 
@@ -506,11 +549,56 @@ class App:
             if self.name:
                 item = self.resolve_item(self.name, self.item_id)
                 self.item_art.configure(image=self.icon(item, full_size=True))
-            for row, reference in self.row_items.items():
-                self.table.item(row, image=self.icon(reference))
-            for row, (name, item_id, _) in self.history_names.items():
-                self.history.item(row, image=self.icon(self.resolve_item(name, item_id)))
+            self.table.refresh()
+            self.history.refresh()
+            self.catalog_list.refresh()
         self.root.after(120, self.apply_icons)
+
+    def settings(self):
+        dialog, content, actions = dialog_shell(self.root, "Paramètres")
+        servers = {key(name): name for name in self.store.servers()}
+        added = {}
+        selected = tk.StringVar(dialog, self.server.get())
+        new_name = tk.StringVar(dialog)
+        feedback = tk.StringVar(dialog)
+        ttk.Label(content, text="Serveur enregistré", style="Section.TLabel").pack(anchor="w")
+        selector = ttk.Combobox(content, state="readonly", textvariable=selected, width=36, values=list(servers.values()))
+        selector.pack(fill="x", pady=(5, 15))
+
+        ttk.Label(content, text="Ajouter un serveur", style="Section.TLabel").pack(anchor="w")
+        group = ttk.Frame(content, style="Surface.TFrame")
+        group.pack(fill="x", pady=(5, 3))
+        field = ttk.Entry(group, textvariable=new_name)
+        field.pack(side="left", fill="x", expand=True)
+        ttk.Label(content, textvariable=feedback, style="SurfaceMuted.TLabel", wraplength=355).pack(anchor="w")
+
+        def add():
+            name = clean_name(new_name.get())
+            if not name:
+                feedback.set("Saisissez le nom du serveur à ajouter.")
+                return
+            canonical = servers.setdefault(key(name), name)
+            added[key(canonical)] = canonical
+            selector.configure(values=list(servers.values()))
+            selected.set(canonical)
+            new_name.set("")
+            feedback.set("Serveur sélectionné. Validez pour l’utiliser.")
+
+        def save():
+            try:
+                self.store.set_active_server(selected.get(), added=added.values())
+            except (ValueError, sqlite3.Error) as error:
+                feedback.set(str(error))
+                return
+            self.server.set(self.store.active_server())
+            dialog.destroy()
+
+        ttk.Button(group, text="Ajouter", command=add).pack(side="right", padx=(6, 0))
+        field.bind("<Return>", lambda _: add())
+        ttk.Button(actions, text="Valider", style="Accent.TButton", command=save, width=11).pack(side="right")
+        ttk.Button(actions, text="Annuler", command=dialog.destroy, width=11).pack(side="right", padx=(0, 7))
+        dialog.bind("<Escape>", lambda _: dialog.destroy())
+        show_dialog(dialog, self.root, selector if servers else field)
 
     def toggle_reader(self):
         if self.reader is not None:
@@ -518,12 +606,11 @@ class App:
             return
         server = clean_name(self.server.get())
         if not server:
-            self.status.set("Saisissez le nom du serveur connecté avant la lecture.")
-            self.server_box.focus_set()
+            self.settings()
             return
         self.starting = True
         self.capture_button.state(["disabled"])
-        self.server_box.state(["disabled"])
+        self.settings_button.state(["disabled"])
         self.status.set("Recherche de la fenêtre Dofus…")
         self.run_job(game_windows, lambda windows: self.choose_window(windows, server), self.reader_error)
 
@@ -656,11 +743,9 @@ class App:
                 server, entry.item.name, entry.average, 1, offers, item_id=entry.item.id,
                 migrate_name=self.catalog.identify(entry.item.name) == entry.item,
             )
-        self.server_box.configure(values=self.store.servers())
-        self.refresh_history()
+        self.refresh_readings()
         if target:
             self.display(target.name, target.id, highlight)
-            self.focus_item(target.name, target.id)
 
     def stop_reader(self, status):
         process = self.reader
@@ -668,7 +753,7 @@ class App:
         self.starting = False
         if process and process.poll() is None:
             process.terminate()
-        self.server_box.state(["!disabled"])
+        self.settings_button.state(["!disabled"])
         self.capture_button.configure(
             text="Démarrer la lecture", state="normal" if self.catalog else "disabled", style="Accent.TButton",
         )

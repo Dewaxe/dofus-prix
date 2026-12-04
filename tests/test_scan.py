@@ -30,6 +30,11 @@ class ScanTest(unittest.TestCase):
             "recipes": [[1, 1, [[2, 8]]]],
         })
 
+    def test_catalogue_search_includes_unpriced_items_and_matches_normalized_words(self):
+        self.assertEqual(self.catalog.search(""), [1, 2])
+        self.assertEqual(self.catalog.search("ESSAI bois"), [2])
+        self.assertEqual(self.catalog.ingredients, {2})
+
     def test_reads_market_columns_across_independent_ocr_lines(self):
         result, uncertain = scan_frame(equipment_frame(), self.catalog)
         self.assertEqual(result, (Reading(self.catalog.items[1], 125_000, ((1, 5900), (10, 50_000))),))

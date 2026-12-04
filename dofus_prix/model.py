@@ -40,13 +40,13 @@ def parse_quantity(value):
     return quantity
 
 
-def kamas(value):
+def format_amount(value):
     if value is None:
         return "—"
     value = f"{value:,.2f}" if isinstance(value, Decimal) else f"{value:,}"
     if "." in value:
         value = value.rstrip("0").rstrip(".")
-    return value.replace(",", "\u202f").replace(".", ",") + " k"
+    return value.replace(",", "\u202f").replace(".", ",")
 
 
 @dataclass(frozen=True)
@@ -89,6 +89,32 @@ def purchase(offers, quantity):
     return costs[quantity]
 
 
+@dataclass(frozen=True)
+class CraftCost:
+    market: int | None
+    estimated: Decimal | None
+    missing_market: int
+    missing_estimated: int
+
+
+def craft_cost(rows):
+    market_total, estimated_total = 0, Decimal(0)
+    missing_market, missing_estimated = 0, 0
+    for market, estimated in rows:
+        if market is None:
+            missing_market += 1
+        else:
+            market_total += market[0]
+        if estimated is None:
+            missing_estimated += 1
+        else:
+            estimated_total += estimated
+    return CraftCost(
+        None if missing_market else market_total, None if missing_estimated else estimated_total,
+        missing_market, missing_estimated,
+    )
+
+
 class Store:
     def __init__(self, path):
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -103,14 +129,39 @@ class Store:
         self.db.execute("""
             CREATE TABLE IF NOT EXISTS recipes (item_key TEXT PRIMARY KEY, recipe TEXT)
         """)
+        self.db.execute("""
+            CREATE TABLE IF NOT EXISTS servers (server_key TEXT PRIMARY KEY, name TEXT)
+        """)
+        self.db.execute("""
+            CREATE TABLE IF NOT EXISTS preferences (name TEXT PRIMARY KEY, value TEXT)
+        """)
 
     def close(self):
         self.db.close()
 
     def servers(self):
         return [row[0] for row in self.db.execute(
-            "SELECT MAX(server) FROM items GROUP BY server_key ORDER BY server_key"
+            """SELECT MAX(name) FROM (
+                SELECT server_key, server AS name FROM items
+                UNION ALL SELECT server_key, name FROM servers
+            ) GROUP BY server_key ORDER BY server_key"""
         )]
+
+    def active_server(self):
+        stored = self.db.execute("SELECT value FROM preferences WHERE name = 'server'").fetchone()
+        if stored:
+            return stored[0]
+        servers = self.servers()
+        return servers[0] if len(servers) == 1 else ""
+
+    def set_active_server(self, name, *, added=()):
+        name = clean_name(name)
+        if not name:
+            raise ValueError("Saisissez un nom de serveur.")
+        with self.db:
+            names = [*added, name]
+            self.db.executemany("INSERT OR REPLACE INTO servers VALUES (?, ?)", ((key(server), server) for server in names))
+            self.db.execute("INSERT OR REPLACE INTO preferences VALUES ('server', ?)", (name,))
 
     def items(self, server):
         return [(name, seen) for _, name, seen in self.history(server)]
@@ -126,6 +177,19 @@ class Store:
             SELECT average, average_quantity, average_at, offers, no_offers_at
             FROM items WHERE server_key = ? AND item_key = ?
         """, (key(server), self.item_key(name, item_id))).fetchone()
+        return self.decode_prices(row)
+
+    def server_prices(self, server):
+        return {
+            identifier: self.decode_prices(row)
+            for identifier, *row in self.db.execute("""
+                SELECT item_key, average, average_quantity, average_at, offers, no_offers_at
+                FROM items WHERE server_key = ?
+            """, (key(server),))
+        }
+
+    @staticmethod
+    def decode_prices(row):
         if row is None:
             return Prices()
         average, quantity, average_at, offers, no_offers_at = row
