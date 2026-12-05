@@ -10,10 +10,10 @@ from threading import Thread
 from tkinter import ttk
 
 from . import VERSION
-from .assets import load_icons, round_icon
+from .assets import load_icons, round_icon, rounded_image
 from .catalog import fetch_icon, load_catalog, normalize, refresh_catalog
 from .chrome import bind_top_resize, bind_window_drag, remove_native_caption, restore_window_placement, window_placement
-from .controls import GameButton, InlineDialog, SearchBox, Tabs, rounded_box
+from .controls import GameButton, InlineDialog, SearchBox, Tabs
 from .model import (
     UNKNOWN, Prices, Recipe, ServerHasPrices, Store, clean_name, craft_cost, format_amount, key, shared_reading_date,
 )
@@ -121,12 +121,13 @@ class App:
         )
         self.settings_button.pack(side="left", padx=(0, 8))
         self.window_actions = ttk.Frame(header_actions, style="Wine.TFrame")
-        self.minimize_button = GameButton(self.window_actions, "–", self.root.iconify, background=WINE, flat=True, width=29)
-        self.maximize_button = GameButton(self.window_actions, "□", self.toggle_maximized, background=WINE, flat=True, width=29)
-        close = GameButton(self.window_actions, "×", self.close, background=WINE, flat=True, width=29)
-        for control in (self.minimize_button, self.maximize_button, close):
-            control.font.configure(size=-18)
-            control.set_label(control.text)
+        window_button = {"background": WINE, "flat": True, "width": 32}
+        minimize = GameButton(self.window_actions, "", self.root.iconify, image=self.ui_icons["reduire"], **window_button)
+        self.maximize_button = GameButton(
+            self.window_actions, "", self.toggle_maximized, image=self.ui_icons["agrandir"], **window_button,
+        )
+        close = GameButton(self.window_actions, "", self.close, image=self.ui_icons["fermer"], **window_button)
+        for control in (minimize, self.maximize_button, close):
             control.pack(side="left")
         tk.Frame(self.root, background=WINE_EDGE, height=1).pack(fill="x")
 
@@ -185,9 +186,10 @@ class App:
         if event is not None and event.widget != self.root:
             return
         maximized = self.root.state() == "zoomed"
-        label = "❐" if maximized else "□"
-        if event is None or self.maximize_button.text != label:
-            self.maximize_button.set_label(label)
+        icon = self.ui_icons["restaurer" if maximized else "agrandir"]
+        if event is None or self.maximize_button.image != icon:
+            self.maximize_button.image = icon
+            self.maximize_button.draw()
             if maximized:
                 self.top_resize.place_forget()
             else:
@@ -205,11 +207,10 @@ class App:
     def build_catalog(self, parent):
         controls = ttk.Frame(parent, style="Surface.TFrame", padding=(12, 9))
         controls.pack(fill="x")
-        self.catalog_search = SearchBox(controls, self.query, width=213)
+        self.catalog_search = SearchBox(controls, self.query, self.ui_icons["recherche"], width=213)
         self.catalog_search.pack(side="left")
         self.refresh_button = GameButton(controls, "Actualiser", self.update_catalog)
         self.refresh_button.pack(side="right")
-        ttk.Label(controls, textvariable=self.catalog_status, style="Small.TLabel").pack(side="right", padx=(8, 12))
         self.catalog_list = RowList(
             parent, (("Prix moyen", 116), ("Prix HDV", 124), ("Prix craft", 112)),
             self.catalog_row, self.currency, open_item=self.open_catalog_item,
@@ -222,7 +223,7 @@ class App:
     def build_history(self, parent):
         controls = ttk.Frame(parent, style="Surface.TFrame", padding=(12, 9))
         controls.pack(fill="x")
-        self.history_search = SearchBox(controls, self.history_query, width=213)
+        self.history_search = SearchBox(controls, self.history_query, self.ui_icons["recherche"], width=213)
         self.history_search.pack(side="left")
         self.history_hint = ttk.Label(controls, style="SurfaceMuted.TLabel")
         self.history_hint.pack(side="right", padx=(10, 0))
@@ -247,8 +248,13 @@ class App:
         overview.grid(row=0, column=0, sticky="ew")
         self.item_art = tk.Canvas(overview, width=72, height=72, background=SURFACE, highlightthickness=0)
         self.item_art.pack(side="left", padx=(0, 12))
-        rounded_box(self.item_art, 1, 1, 71, 71, radius=8, fill=RAISED, outline=BORDER)
+        self.item_border = rounded_image(self.item_art, 70, 70, 8, BORDER)
+        self.item_background = rounded_image(self.item_art, 68, 68, 7, RAISED)
+        self.item_art.create_image(36, 36, image=self.item_border)
+        self.item_art.create_image(36, 36, image=self.item_background)
         self.artwork_slot = self.item_art.create_image(36, 36)
+        self.artwork_corners = self.item_art.create_image(36, 36)
+        self.artwork_mask = None
         heading = ttk.Frame(overview, style="Surface.TFrame")
         heading.pack(side="left", fill="both", expand=True)
         title = ttk.Label(heading, textvariable=self.title, style="Heading.TLabel", wraplength=380)
@@ -270,7 +276,7 @@ class App:
         self.cost_cards.grid(row=1, column=0, sticky="ew")
         self.cost_cards.columnconfigure((0, 1, 2), weight=1, uniform="prices")
         self.cost_labels = []
-        for column, label in enumerate(("Prix du craft", "Prix du craft estimé", "Économie :")):
+        for column, label in enumerate(("Prix du craft", "Prix du craft estimé", "Économie")):
             card = ttk.Frame(self.cost_cards, style="Raised.TFrame", padding=(10, 5))
             card.grid(row=0, column=column, padx=(0, 6) if column < 2 else 0, sticky="ew")
             ttk.Label(card, text=label, style="AmountLabel.TLabel").pack(anchor="w")
@@ -432,7 +438,7 @@ class App:
         self.comparison.pack(fill="both", expand=True)
         self.title.set(name)
         item = self.resolve_item(name, item_id)
-        self.item_art.itemconfigure(self.artwork_slot, image=self.icon(item, full_size=True))
+        self.show_item_art(item)
         metadata = []
         if item and item.level is not None:
             metadata.append(f"Niveau {item.level}")
@@ -665,7 +671,9 @@ class App:
 
     def catalog_badge(self):
         if self.catalog:
-            return f"Version {self.catalog.version} · {format_amount(len(self.catalog.recipes))} recettes"
+            count = len(self.catalog.recipes)
+            recipes = "recette" if count == 1 else "recettes"
+            return f"Version {self.catalog.version} · {format_amount(count)} {recipes}"
         return "Catalogue indisponible"
 
     def loaded_catalog(self, catalog):
@@ -675,6 +683,7 @@ class App:
 
     def use_catalog(self, catalog):
         self.catalog = catalog
+        self.catalog_status.set(self.catalog_badge())
         self.refresh_catalog_view()
         self.refresh_readings()
         if self.name:
@@ -684,7 +693,8 @@ class App:
 
     def update_catalog(self):
         self.refresh_button.set_enabled(False)
-        self.catalog_status.set("Vérification du catalogue…")
+        if self.catalog is None:
+            self.catalog_status.set("Vérification du catalogue…")
         version = self.catalog.version if self.catalog else None
         self.run_job(
             lambda: refresh_catalog(self.data_path / "catalogue.json", version),
@@ -694,7 +704,6 @@ class App:
     def catalog_updated(self, catalog):
         if catalog:
             self.use_catalog(catalog)
-        self.catalog_status.set(self.catalog_badge())
         self.refresh_button.set_enabled(True)
 
     def catalog_error(self, error):
@@ -723,6 +732,16 @@ class App:
         images = self.item_images if full_size else self.icon_images
         return images.get(item.icon, "")
 
+    def show_item_art(self, item):
+        image = self.icon(item, full_size=True)
+        self.item_art.itemconfigure(self.artwork_slot, image=image)
+        if image:
+            width, height = image.width(), image.height()
+            mask = self.artwork_mask
+            if mask is None or (width, height) != (mask.width(), mask.height()):
+                self.artwork_mask = rounded_image(self.item_art, width, height, 7, RAISED, cutout=True)
+        self.item_art.itemconfigure(self.artwork_corners, image=self.artwork_mask if image else "")
+
     def apply_icons(self):
         changed = False
         while not self.icon_results.empty():
@@ -732,14 +751,14 @@ class App:
                     photo = tk.PhotoImage(master=self.root, data=payload)
                     dimension = max(photo.width(), photo.height())
                     self.icon_images[icon] = round_icon(photo.subsample(max(1, (dimension + 31) // 32)), radius=5)
-                    self.item_images[icon] = round_icon(photo.subsample(max(1, (dimension + 63) // 64)), radius=7)
+                    self.item_images[icon] = photo.subsample(max(1, (dimension + 63) // 64))
                     changed = True
                 except tk.TclError:
                     pass
         if changed:
             if self.name:
                 item = self.resolve_item(self.name, self.item_id)
-                self.item_art.itemconfigure(self.artwork_slot, image=self.icon(item, full_size=True))
+                self.show_item_art(item)
             self.table.refresh()
             self.history.refresh()
             self.catalog_list.refresh()
@@ -771,6 +790,9 @@ class App:
         ttk.Label(content, textvariable=feedback, style="SurfaceMuted.TLabel", wraplength=355).pack(anchor="w")
 
         tk.Frame(content, height=1, background=BORDER).pack(fill="x", pady=(13, 10))
+        ttk.Label(content, text="Catalogue", style="Section.TLabel").pack(anchor="w")
+        ttk.Label(content, textvariable=self.catalog_status, style="Small.TLabel").pack(anchor="w", pady=(2, 0))
+        tk.Frame(content, height=1, background=BORDER).pack(fill="x", pady=(10, 10))
         ttk.Label(content, text="Comment utiliser Dofus Prix", style="Section.TLabel").pack(anchor="w", pady=(0, 5))
         steps = (
             "Choisissez votre serveur et placez les fenêtres de Dofus et de Dofus Prix côte à côte.",
@@ -878,7 +900,10 @@ class App:
         if len(windows) == 1:
             self.start_reader(windows[0], server)
             return
-        dialog, content, actions = dialog_shell(self.root, "Choisir une fenêtre Dofus")
+        dialog = InlineDialog(
+            self.root, "Choisir une fenêtre Dofus", on_dismiss=lambda: self.stop_reader("Lecture annulée."),
+        )
+        content, actions = dialog.body, dialog.actions
         ttk.Label(content, text=f"Serveur · {server}", style="SurfaceMuted.TLabel").pack(anchor="w")
         selection = ttk.Combobox(
             content, state="readonly", width=46,
@@ -889,18 +914,12 @@ class App:
 
         def choose():
             window = windows[selection.current()]
-            dialog.destroy()
+            dialog.close()
             self.start_reader(window, server)
 
-        def cancel():
-            dialog.destroy()
-            self.stop_reader("Lecture annulée.")
-
-        dialog.protocol("WM_DELETE_WINDOW", cancel)
-        dialog.bind("<Escape>", lambda _: cancel())
         GameButton(actions, "Démarrer", choose, primary=True, width=130).pack(side="right")
-        GameButton(actions, "Annuler", cancel, width=130).pack(side="right", padx=(0, 7))
-        show_dialog(dialog, self.root, selection)
+        GameButton(actions, "Annuler", dialog.dismiss, width=130).pack(side="right", padx=(0, 7))
+        dialog.open(selection)
 
     def start_reader(self, window, server):
         try:

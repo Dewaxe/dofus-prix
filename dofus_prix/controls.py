@@ -1,8 +1,8 @@
 import tkinter as tk
-from math import sqrt
 from tkinter import font, ttk
 
-from .theme import BORDER, DIM, GOLD, MUTED, SUNKEN, SURFACE, TEXT
+from .assets import blend, rounded_image
+from .theme import BORDER, DIM, MUTED, SUNKEN, SURFACE, TEXT, WINE
 
 
 def rounded_box(canvas, left, top, right, bottom, radius=3, **options):
@@ -16,12 +16,6 @@ def rounded_box(canvas, left, top, right, bottom, radius=3, **options):
         left + radius, bottom, left + radius, bottom, left, bottom, left, bottom - radius,
         left, bottom - radius, smooth=True, splinesteps=8, **options,
     )
-
-
-def blend(start, end, ratio):
-    first = bytes.fromhex(start[1:])
-    last = bytes.fromhex(end[1:])
-    return "#" + bytes(round(a + (b - a) * ratio) for a, b in zip(first, last)).hex()
 
 
 def tracked_width(typeface, text, spacing):
@@ -48,6 +42,7 @@ class GameButton(tk.Canvas):
         self.enabled = True
         self.hover = False
         self.pressed = False
+        self.surface_key = None
         self.set_label(text)
         self.bind("<Configure>", self.draw)
         self.bind("<FocusIn>", self.draw)
@@ -71,6 +66,8 @@ class GameButton(tk.Canvas):
 
     def set_enabled(self, enabled):
         self.enabled = enabled
+        if not enabled:
+            self.pressed = False
         self.configure(cursor="hand2" if enabled else "", takefocus=enabled)
         self.draw()
 
@@ -107,33 +104,42 @@ class GameButton(tk.Canvas):
     def draw(self, _event=None):
         self.delete("all")
         width, height = self.winfo_width(), self.winfo_height()
-        if width < 5 or height < 5:
+        if width < 7 or height < 7:
             return
         light, dark, edge, label = (
             ("#af8452", "#976936", "#c5a176", "#ffffff") if self.primary
             else ("#52504f", "#41403f", "#716b67", "#dddddd")
         )
+        down = self.enabled and self.pressed and self.hover
         if not self.enabled:
             light, dark, edge, label = "#433d38", "#3b3632", "#4c4540", DIM
-        elif self.pressed:
-            light, dark = dark, blend(dark, "#211710", .22)
+        elif down:
+            light, dark, edge = dark, blend(dark, "#211710", .22), blend(edge, dark, .38)
         elif self.hover:
             light, dark = blend(light, "#ffe4be", .13), blend(dark, "#ffe4be", .10)
         elif self.focus_get() == self:
             light = blend(light, "#e0d4c8", .08)
 
+        offset = 2 if down else 0
         if not self.flat:
-            radius = 5
-            rounded_box(self, 1, 3, width - 1, height - 1, radius=radius, fill="#131110")
-            rounded_box(self, 1, 1, width - 1, height - 3, radius=radius, fill=edge)
-            for y in range(2, height - 4):
-                distance = min(y - 2, height - 5 - y)
-                corner = 0 if distance >= radius else round(radius - sqrt(radius ** 2 - (radius - distance - .5) ** 2))
-                color = blend(light, dark, (y - 2) / max(1, height - 6))
-                self.create_line(2 + corner, y, width - 2 - corner, y, fill=color)
-        elif self.hover and self.enabled:
-            label = GOLD
-        middle = (height - 2) // 2
+            surface_key = width, height, light, dark, edge
+            if self.surface_key != surface_key:
+                self.shadow = rounded_image(self, width - 2, height - 4, 5, "#131110")
+                self.edge = rounded_image(self, width - 2, height - 4, 5, edge)
+                self.face = rounded_image(self, width - 4, height - 6, 4, light, bottom=dark)
+                self.surface_key = surface_key
+            self.create_image(1, 3, anchor="nw", image=self.shadow)
+            self.create_image(1, 1 + offset, anchor="nw", image=self.edge)
+            self.create_image(2, 2 + offset, anchor="nw", image=self.face)
+        elif self.enabled and (self.hover or self.focus_get() == self):
+            background = self.cget("background")
+            fill = blend(background, "#211710" if down else "#ffe4be", .27 if down else .13)
+            surface_key = width, height, fill
+            if self.surface_key != surface_key:
+                self.face = rounded_image(self, width - 4, height - 6, 5, fill)
+                self.surface_key = surface_key
+            self.create_image(2, 3, anchor="nw", image=self.face)
+        middle = (height // 2 if self.flat else (height - 2) // 2) + offset
         x = (width - self.label_width) / 2
         if self.image:
             image_width = self.image.width()
@@ -224,9 +230,10 @@ class Tabs(tk.Canvas):
 
 
 class SearchBox(tk.Canvas):
-    def __init__(self, parent, variable, *, width=282):
+    def __init__(self, parent, variable, icon, *, width=282):
         super().__init__(parent, width=width, height=34, background=SURFACE, borderwidth=0, highlightthickness=0)
         self.variable = variable
+        self.icon = icon
         self.hover = False
         self.entry = tk.Entry(
             self, textvariable=variable, background=SUNKEN, foreground=TEXT, insertbackground=TEXT,
@@ -269,8 +276,7 @@ class SearchBox(tk.Canvas):
         focused = self.focus_get() == self.entry
         edge = "#aaa09e" if focused else "#766b67" if self.hover else BORDER
         rounded_box(self, 1, 1, width - 1, height - 1, fill=SUNKEN, outline=edge)
-        self.create_oval(12, 10, 21, 19, outline="#a59e9e", width=2)
-        self.create_line(20, 18, 24, 22, fill="#a59e9e", width=2, capstyle="round")
+        self.create_image(18, height // 2, image=self.icon)
         if self.variable.get():
             x = width - 16
             self.create_line(x - 4, 13, x + 4, 21, fill=MUTED, width=1.5)
@@ -282,9 +288,11 @@ class SearchBox(tk.Canvas):
 
 
 class InlineDialog(tk.Frame):
-    def __init__(self, root, title):
-        super().__init__(root, background="#181615", borderwidth=0, highlightthickness=0)
+    def __init__(self, root, title, *, on_dismiss=None):
+        backdrop = "#181615"
+        super().__init__(root, background=backdrop, borderwidth=0, highlightthickness=0)
         self.root = root
+        self.on_dismiss = on_dismiss
         self.panel = ttk.Frame(self, style="Surface.TFrame")
         self.panel.place(relx=.5, rely=.5, anchor="center")
         ttk.Label(self.panel, text=title, style="ModalTitle.TLabel", anchor="center", padding=(12, 8)).pack(fill="x")
@@ -293,6 +301,13 @@ class InlineDialog(tk.Frame):
         tk.Frame(self.panel, height=1, background=BORDER).pack(fill="x")
         self.actions = ttk.Frame(self.panel, style="Surface.TFrame", padding=(14, 9))
         self.actions.pack(fill="x")
+        radius = 10
+        self.corner_mask = rounded_image(self, 2 * radius, 2 * radius, radius, backdrop, cutout=True)
+        for y, color, vertical in ((0, WINE, "n"), (1, SURFACE, "s")):
+            for x, horizontal in ((0, "w"), (1, "e")):
+                corner = tk.Canvas(self.panel, width=radius, height=radius, highlightthickness=0, background=color)
+                corner.create_image(-x * radius, -y * radius, anchor="nw", image=self.corner_mask)
+                corner.place(relx=x, rely=y, anchor=vertical + horizontal)
 
     def open(self, focus):
         self.previous_grab = self.root.grab_current()
@@ -333,6 +348,8 @@ class InlineDialog(tk.Frame):
 
     def dismiss(self, _event=None):
         self.close()
+        if self.on_dismiss:
+            self.on_dismiss()
         return "break"
 
     def close(self):
