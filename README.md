@@ -1,6 +1,6 @@
 # Dofus Prix
 
-Dofus Prix 0.05.02 est une application Windows pour comparer le prix d’achat d’un objet dans Dofus 3 avec le coût de sa fabrication.
+Dofus Prix 0.05.03 est une application Windows pour comparer le prix d’achat d’un objet dans Dofus 3 avec le coût de sa fabrication.
 
 ## Comparaisons à afficher
 

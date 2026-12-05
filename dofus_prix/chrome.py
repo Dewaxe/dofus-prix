@@ -5,6 +5,7 @@ from ctypes import wintypes
 
 WM_NCCALCSIZE = 0x0083
 WM_NCDESTROY = 0x0082
+WM_NCACTIVATE = 0x0086
 SWP_NOSIZE = 0x0001
 SWP_NOMOVE = 0x0002
 SWP_NOZORDER = 0x0004
@@ -19,11 +20,11 @@ def window_handle(window):
     return ancestor(window.winfo_id(), 2)  # GA_ROOT
 
 
-def set_window_pos(handle, x, y, flags):
+def set_window_pos(handle, x, y, flags, *, width=0, height=0):
     position = ctypes.windll.user32.SetWindowPos
     position.argtypes = (wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int,
                          ctypes.c_int, ctypes.c_int, wintypes.UINT)
-    return position(handle, None, x, y, 0, 0, flags)
+    return position(handle, None, x, y, width, height, flags)
 
 
 def window_rect(handle):
@@ -63,6 +64,9 @@ def extend_client_to_top(window, handle):
             # extends outside the work area, so its client still needs a top inset.
             rect.top = top + (rect.left - left if is_zoomed(hwnd) else 0)
             return 0
+        if message == WM_NCACTIVATE:
+            # The stock activation paint would cover the top of the custom header.
+            return default(hwnd, message, wparam, -1)
         if message == WM_NCDESTROY:
             remove(hwnd, frame, subclass_id)
         return default(hwnd, message, wparam, lparam)
@@ -127,3 +131,34 @@ def bind_window_drag(window, *handles):
         widget.bind("<ButtonPress-1>", start)
         widget.bind("<B1-Motion>", move)
         widget.bind("<ButtonRelease-1>", stop)
+
+
+def bind_top_resize(window, grip):
+    handle = window_handle(window)
+    initial_rect = None
+    pointer_offset = 0
+    minimum_height = 0
+
+    def start(event):
+        nonlocal initial_rect, pointer_offset, minimum_height
+        initial_rect = window_rect(handle)
+        pointer_offset = event.y_root - initial_rect.top
+        frame_height = initial_rect.bottom - initial_rect.top - window.winfo_height()
+        minimum_height = window.minsize()[1] + frame_height
+
+    def resize(event):
+        if initial_rect is None:
+            return
+        top = min(event.y_root - pointer_offset, initial_rect.bottom - minimum_height)
+        set_window_pos(
+            handle, initial_rect.left, top, SWP_NOZORDER | SWP_NOACTIVATE,
+            width=initial_rect.right - initial_rect.left, height=initial_rect.bottom - top,
+        )
+
+    def stop(_event):
+        nonlocal initial_rect
+        initial_rect = None
+
+    grip.bind("<ButtonPress-1>", start)
+    grip.bind("<B1-Motion>", resize)
+    grip.bind("<ButtonRelease-1>", stop)

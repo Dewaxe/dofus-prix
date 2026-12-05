@@ -12,7 +12,7 @@ from tkinter import ttk
 from . import VERSION
 from .assets import load_icons, round_icon
 from .catalog import fetch_icon, load_catalog, normalize, refresh_catalog
-from .chrome import bind_window_drag, remove_native_caption
+from .chrome import bind_top_resize, bind_window_drag, remove_native_caption
 from .controls import GameButton, InlineDialog, SearchBox, Tabs, rounded_box
 from .model import (
     UNKNOWN, Prices, Recipe, ServerHasPrices, Store, clean_name, craft_cost, format_amount, key, shared_reading_date,
@@ -160,16 +160,25 @@ class App:
         self.custom_header = True
         self.window_actions.pack(side="left")
         bind_window_drag(self.root, self.header, self.version_label, self.app_title)
+        self.top_resize = tk.Frame(self.header, height=5, background=WINE, cursor="sb_v_double_arrow")
+        bind_top_resize(self.root, self.top_resize)
         self.root.bind("<Configure>", self.update_maximize_button, add="+")
+        self.update_maximize_button()
 
     def toggle_maximized(self):
         self.root.state("normal" if self.root.state() == "zoomed" else "zoomed")
 
-    def update_maximize_button(self, event):
-        if event.widget == self.root:
-            label = "❐" if self.root.state() == "zoomed" else "□"
-            if self.maximize_button.text != label:
-                self.maximize_button.set_label(label)
+    def update_maximize_button(self, event=None):
+        if event is not None and event.widget != self.root:
+            return
+        maximized = self.root.state() == "zoomed"
+        label = "❐" if maximized else "□"
+        if event is None or self.maximize_button.text != label:
+            self.maximize_button.set_label(label)
+            if maximized:
+                self.top_resize.place_forget()
+            else:
+                self.top_resize.place(x=0, y=0, relwidth=1, bordermode="ignore")
 
     def show_page(self, label):
         if self.active_tab == label:

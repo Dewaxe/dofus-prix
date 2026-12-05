@@ -2,7 +2,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, call, patch
 
-from dofus_prix.chrome import SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, bind_window_drag
+from dofus_prix.chrome import SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, bind_top_resize, bind_window_drag
 
 
 MOVE_FLAGS = SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE
@@ -49,4 +49,30 @@ class WindowDragTests(unittest.TestCase):
         self.assertEqual(self.window.state.call_args_list, [call(), call("normal")])
         self.assertEqual(self.position.call_args_list, [
             call(42, 440, 135, MOVE_FLAGS), call(42, 450, 135, MOVE_FLAGS),
+        ])
+
+
+class TopResizeTests(unittest.TestCase):
+    def test_resize_keeps_the_bottom_edge_and_enforces_the_minimum_height(self):
+        window, grip = Mock(), Mock()
+        window.winfo_height.return_value = 700
+        window.minsize.return_value = (620, 640)
+        rect = SimpleNamespace(left=-120, top=100, right=780, bottom=807)
+        with (
+            patch("dofus_prix.chrome.window_handle", return_value=42),
+            patch("dofus_prix.chrome.window_rect", return_value=rect),
+            patch("dofus_prix.chrome.set_window_pos") as position,
+        ):
+            bind_top_resize(window, grip)
+            events = dict(args for args, _ in grip.bind.call_args_list)
+            events["<ButtonPress-1>"](SimpleNamespace(y_root=102))
+            events["<B1-Motion>"](SimpleNamespace(y_root=72))
+            events["<B1-Motion>"](SimpleNamespace(y_root=302))
+            events["<ButtonRelease-1>"](None)
+            events["<B1-Motion>"](SimpleNamespace(y_root=52))
+
+        flags = SWP_NOZORDER | SWP_NOACTIVATE
+        self.assertEqual(position.call_args_list, [
+            call(42, -120, 70, flags, width=900, height=737),
+            call(42, -120, 160, flags, width=900, height=647),
         ])
