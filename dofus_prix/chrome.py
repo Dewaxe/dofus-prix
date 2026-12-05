@@ -3,11 +3,75 @@ import sys
 from ctypes import wintypes
 
 
+WM_NCCALCSIZE = 0x0083
+WM_NCDESTROY = 0x0082
+SWP_NOSIZE = 0x0001
+SWP_NOMOVE = 0x0002
+SWP_NOZORDER = 0x0004
+SWP_NOACTIVATE = 0x0010
+SWP_FRAMECHANGED = 0x0020
+
+
 def window_handle(window):
     ancestor = ctypes.windll.user32.GetAncestor
     ancestor.argtypes = (wintypes.HWND, wintypes.UINT)
     ancestor.restype = wintypes.HWND
     return ancestor(window.winfo_id(), 2)  # GA_ROOT
+
+
+def set_window_pos(handle, x, y, flags):
+    position = ctypes.windll.user32.SetWindowPos
+    position.argtypes = (wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int,
+                         ctypes.c_int, ctypes.c_int, wintypes.UINT)
+    return position(handle, None, x, y, 0, 0, flags)
+
+
+def window_rect(handle):
+    rect = wintypes.RECT()
+    get_rect = ctypes.windll.user32.GetWindowRect
+    get_rect.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.RECT))
+    get_rect(handle, ctypes.byref(rect))
+    return rect
+
+
+def extend_client_to_top(window, handle):
+    if getattr(window, "_caption_frame_handle", None) == handle:
+        return True
+
+    controls = ctypes.windll.comctl32
+    procedure = ctypes.WINFUNCTYPE(
+        wintypes.LPARAM, wintypes.HWND, wintypes.UINT, wintypes.WPARAM,
+        wintypes.LPARAM, wintypes.WPARAM, wintypes.WPARAM,
+    )
+    install = controls.SetWindowSubclass
+    install.argtypes = (wintypes.HWND, procedure, wintypes.WPARAM, wintypes.WPARAM)
+    remove = controls.RemoveWindowSubclass
+    remove.argtypes = (wintypes.HWND, procedure, wintypes.WPARAM)
+    default = controls.DefSubclassProc
+    default.argtypes = (wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+    default.restype = wintypes.LPARAM
+    is_zoomed = ctypes.windll.user32.IsZoomed
+    is_zoomed.argtypes = (wintypes.HWND,)
+
+    @procedure
+    def frame(hwnd, message, wparam, lparam, subclass_id, _):
+        if message == WM_NCCALCSIZE:
+            rect = wintypes.RECT.from_address(lparam)
+            left, top = rect.left, rect.top
+            default(hwnd, message, wparam, lparam)
+            # Keep the native side and bottom resize borders. The maximized frame
+            # extends outside the work area, so its client still needs a top inset.
+            rect.top = top + (rect.left - left if is_zoomed(hwnd) else 0)
+            return 0
+        if message == WM_NCDESTROY:
+            remove(hwnd, frame, subclass_id)
+        return default(hwnd, message, wparam, lparam)
+
+    if not install(handle, frame, 1, 0):
+        return False
+    window._caption_frame_handle = handle
+    window._caption_frame_proc = frame  # Keep the ctypes callback alive while Windows can call it.
+    return True
 
 
 def remove_native_caption(window):
@@ -21,41 +85,45 @@ def remove_native_caption(window):
     set_style.argtypes = (wintypes.HWND, ctypes.c_int, wintypes.LONG)
     caption = 0x00C00000
     style = get_style(handle, -16)
-    if not style:
+    if not style or not extend_client_to_top(window, handle):
         return False
     if style & caption:
         set_style(handle, -16, style & ~caption)
-        frame = user32.SetWindowPos
-        frame.argtypes = (wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int,
-                          ctypes.c_int, ctypes.c_int, wintypes.UINT)
-        frame(handle, None, 0, 0, 0, 0, 0x0037)  # Refresh the non-client area without moving or resizing.
+        set_window_pos(handle, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED)
     return not bool(get_style(handle, -16) & caption)
 
 
 def bind_window_drag(window, *handles):
+    handle = window_handle(window)
     offset = None
+    restore_fraction = None
 
     def start(event):
-        nonlocal offset
-        offset = event.x_root - window.winfo_x(), event.y_root - window.winfo_y()
+        nonlocal offset, restore_fraction
+        rect = window_rect(handle)
+        offset = event.x_root - rect.left, event.y_root - rect.top
+        restore_fraction = None
+        if window.state() == "zoomed":
+            restore_fraction = offset[0] / (rect.right - rect.left)
+            offset = offset[0], event.y_root - window.winfo_rooty()
 
     def move(event):
-        nonlocal offset
+        nonlocal offset, restore_fraction
         if offset is None:
             return
-        if window.state() == "zoomed":
-            fraction = offset[0] / window.winfo_width()
+        if restore_fraction is not None:
             window.state("normal")
-            offset = round(window.winfo_width() * fraction), offset[1]
+            rect = window_rect(handle)
+            offset = round((rect.right - rect.left) * restore_fraction), offset[1]
+            restore_fraction = None
         x, y = event.x_root - offset[0], event.y_root - offset[1]
-        # A leading plus tells Tk to use the desktop origin, including on monitors to its left.
-        window.geometry(f"+{x}+{y}")
+        set_window_pos(handle, x, y, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)
 
     def stop(_event):
         nonlocal offset
         offset = None
 
-    for handle in handles:
-        handle.bind("<ButtonPress-1>", start)
-        handle.bind("<B1-Motion>", move)
-        handle.bind("<ButtonRelease-1>", stop)
+    for widget in handles:
+        widget.bind("<ButtonPress-1>", start)
+        widget.bind("<B1-Motion>", move)
+        widget.bind("<ButtonRelease-1>", stop)
