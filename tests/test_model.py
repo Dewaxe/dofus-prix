@@ -108,6 +108,28 @@ class StoreTest(unittest.TestCase):
         self.assertEqual(self.store.active_server(), "")
         self.assertEqual(self.store.servers(), [])
 
+    def test_window_placement_survives_reopening_with_signed_coordinates(self):
+        placement = (-920, 60, -80, 790, True)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "historique.sqlite3"
+            original = Store(path)
+            try:
+                self.assertIsNone(original.window_placement())
+                original.set_window_placement(placement)
+            finally:
+                original.close()
+            reopened = Store(path)
+            try:
+                self.assertEqual(reopened.window_placement(), placement)
+            finally:
+                reopened.close()
+
+    def test_invalid_window_placement_is_ignored(self):
+        for value in ("invalid", "[]", "[20, 50, 20, 800, false]", "[20, 50, 820, 800, 1]"):
+            with self.subTest(value=value), self.store.db:
+                self.store.db.execute("INSERT OR REPLACE INTO preferences VALUES ('window_placement', ?)", (value,))
+                self.assertIsNone(self.store.window_placement())
+
     def test_history_and_recipe_states_survive_reopening(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "historique.sqlite3"

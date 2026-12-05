@@ -12,7 +12,7 @@ from tkinter import ttk
 from . import VERSION
 from .assets import load_icons, round_icon
 from .catalog import fetch_icon, load_catalog, normalize, refresh_catalog
-from .chrome import bind_top_resize, bind_window_drag, remove_native_caption
+from .chrome import bind_top_resize, bind_window_drag, remove_native_caption, restore_window_placement, window_placement
 from .controls import GameButton, InlineDialog, SearchBox, Tabs, rounded_box
 from .model import (
     UNKNOWN, Prices, Recipe, ServerHasPrices, Store, clean_name, craft_cost, format_amount, key, shared_reading_date,
@@ -33,6 +33,7 @@ def lot_note(quantity):
 
 class App:
     def __init__(self, root, store, data_path):
+        root.withdraw()
         self.root = root
         self.store = store
         self.data_path = data_path
@@ -92,6 +93,18 @@ class App:
         self.root.after(120, self.apply_icons)
         self.run_job(lambda: load_catalog(self.data_path / "catalogue.json"), self.loaded_catalog,
                      lambda _: self.update_catalog())
+        root.update_idletasks()
+        self.configure_window_header()
+        self.show_saved_window()
+
+    def show_saved_window(self):
+        saved = self.store.window_placement()
+        if saved is not None:
+            *bounds, maximized = saved
+            if restore_window_placement(self.root, bounds) and maximized:
+                self.root.state("zoomed")
+                return
+        self.root.deiconify()
 
     def build_layout(self):
         self.header = ttk.Frame(self.root, style="Wine.TFrame", padding=(14, 5))
@@ -1007,8 +1020,13 @@ class App:
         self.stop_reader(f"Lecture indisponible. {error}")
 
     def close(self):
-        self.stop_reader("")
-        self.root.destroy()
+        try:
+            placement = window_placement(self.root)
+            if placement is not None:
+                self.store.set_window_placement(placement)
+        finally:
+            self.stop_reader("")
+            self.root.destroy()
 
 
 def main():

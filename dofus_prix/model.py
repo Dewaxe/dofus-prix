@@ -161,6 +161,24 @@ class Store:
     def close(self):
         self.db.close()
 
+    def window_placement(self):
+        row = self.db.execute("SELECT value FROM preferences WHERE name = 'window_placement'").fetchone()
+        if row is None:
+            return None
+        try:
+            left, top, right, bottom, maximized = json.loads(row[0])
+        except (TypeError, ValueError):
+            return None
+        if not all(type(value) is int and -(2**31) <= value < 2**31 for value in (left, top, right, bottom)):
+            return None
+        if right > left and bottom > top and type(maximized) is bool:
+            return left, top, right, bottom, maximized
+        return None
+
+    def set_window_placement(self, placement):
+        with self.db:
+            self.db.execute("INSERT OR REPLACE INTO preferences VALUES ('window_placement', ?)", (json.dumps(placement),))
+
     def servers(self):
         return [row[0] for row in self.db.execute(
             """SELECT MAX(name) FROM (

@@ -1,6 +1,6 @@
 # Dofus Prix
 
-Dofus Prix 0.05.03 est une application Windows pour comparer le prix d’achat d’un objet dans Dofus 3 avec le coût de sa fabrication.
+Dofus Prix 0.06 est une application Windows pour comparer le prix d’achat d’un objet dans Dofus 3 avec le coût de sa fabrication.
 
 ## Comparaisons à afficher
 
@@ -25,6 +25,8 @@ Double-cliquez sur **Lancer Dofus Prix.cmd** ou exécutez la commande suivante d
 ```powershell
 py -m dofus_prix
 ```
+
+Au lancement, la fenêtre retrouve la position et les dimensions enregistrées à sa dernière fermeture. Si elle était maximisée, elle s’ouvre maximisée.
 
 ## Relever les prix
 

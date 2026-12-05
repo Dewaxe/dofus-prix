@@ -11,6 +11,21 @@ SWP_NOMOVE = 0x0002
 SWP_NOZORDER = 0x0004
 SWP_NOACTIVATE = 0x0010
 SWP_FRAMECHANGED = 0x0020
+SW_HIDE = 0
+SW_SHOWMINIMIZED = 2
+SW_SHOWMAXIMIZED = 3
+WPF_RESTORETOMAXIMIZED = 0x0002
+
+
+class WindowPlacement(ctypes.Structure):
+    _fields_ = (
+        ("length", wintypes.UINT),
+        ("flags", wintypes.UINT),
+        ("show_command", wintypes.UINT),
+        ("minimized_position", wintypes.POINT),
+        ("maximized_position", wintypes.POINT),
+        ("normal_position", wintypes.RECT),
+    )
 
 
 def window_handle(window):
@@ -33,6 +48,54 @@ def window_rect(handle):
     get_rect.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.RECT))
     get_rect(handle, ctypes.byref(rect))
     return rect
+
+
+def _get_window_placement(handle):
+    placement = WindowPlacement(length=ctypes.sizeof(WindowPlacement))
+    get_placement = ctypes.windll.user32.GetWindowPlacement
+    get_placement.argtypes = (wintypes.HWND, ctypes.POINTER(WindowPlacement))
+    if get_placement(handle, ctypes.byref(placement)):
+        return placement
+    return None
+
+
+def window_placement(window):
+    placement = _get_window_placement(window_handle(window))
+    if placement is None:
+        return None
+    rect = placement.normal_position
+    maximized = placement.show_command == SW_SHOWMAXIMIZED or (
+        placement.show_command == SW_SHOWMINIMIZED and bool(placement.flags & WPF_RESTORETOMAXIMIZED)
+    )
+    return rect.left, rect.top, rect.right, rect.bottom, maximized
+
+
+def restore_window_placement(window, bounds):
+    handle = window_handle(window)
+    placement = _get_window_placement(handle)
+    if placement is None:
+        return False
+    set_placement = ctypes.windll.user32.SetWindowPlacement
+    set_placement.argtypes = (wintypes.HWND, ctypes.POINTER(WindowPlacement))
+    left, top, right, bottom = bounds
+    x, y = placement.normal_position.left, placement.normal_position.top
+    placement.flags = 0
+    placement.show_command = SW_HIDE
+    placement.normal_position = wintypes.RECT(left, top, right, bottom)
+    if not set_placement(handle, ctypes.byref(placement)):
+        return False
+
+    # Windows relocates fully off-screen windows. Also recover layouts that
+    # leave too little of the title bar on any display to drag the window.
+    rect = window_rect(handle)
+    title = wintypes.RECT(rect.left + 64, rect.top + 5, rect.right - 64, rect.top + 24)
+    monitor_from_rect = ctypes.windll.user32.MonitorFromRect
+    monitor_from_rect.argtypes = (ctypes.POINTER(wintypes.RECT), wintypes.DWORD)
+    monitor_from_rect.restype = wintypes.HANDLE
+    if not monitor_from_rect(ctypes.byref(title), 0):
+        placement.normal_position = wintypes.RECT(x, y, x + right - left, y + bottom - top)
+        return bool(set_placement(handle, ctypes.byref(placement)))
+    return True
 
 
 def extend_client_to_top(window, handle):
