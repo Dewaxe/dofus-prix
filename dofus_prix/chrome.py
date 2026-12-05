@@ -32,13 +32,30 @@ def remove_native_caption(window):
     return not bool(get_style(handle, -16) & caption)
 
 
-def drag_window(window):
-    user32 = ctypes.windll.user32
-    pointer = wintypes.POINT()
-    user32.GetCursorPos(ctypes.byref(pointer))
-    coordinates = (pointer.x & 0xFFFF) | ((pointer.y & 0xFFFF) << 16)
-    user32.ReleaseCapture()
-    send = user32.SendMessageW
-    send.argtypes = (wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
-    send.restype = wintypes.LPARAM
-    send(window_handle(window), 0x00A1, 2, coordinates)  # WM_NCLBUTTONDOWN, HTCAPTION
+def bind_window_drag(window, *handles):
+    offset = None
+
+    def start(event):
+        nonlocal offset
+        offset = event.x_root - window.winfo_x(), event.y_root - window.winfo_y()
+
+    def move(event):
+        nonlocal offset
+        if offset is None:
+            return
+        if window.state() == "zoomed":
+            fraction = offset[0] / window.winfo_width()
+            window.state("normal")
+            offset = round(window.winfo_width() * fraction), offset[1]
+        x, y = event.x_root - offset[0], event.y_root - offset[1]
+        # A leading plus tells Tk to use the desktop origin, including on monitors to its left.
+        window.geometry(f"+{x}+{y}")
+
+    def stop(_event):
+        nonlocal offset
+        offset = None
+
+    for handle in handles:
+        handle.bind("<ButtonPress-1>", start)
+        handle.bind("<B1-Motion>", move)
+        handle.bind("<ButtonRelease-1>", stop)

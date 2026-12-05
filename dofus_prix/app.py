@@ -12,7 +12,7 @@ from tkinter import ttk
 from . import VERSION
 from .assets import load_icons, round_icon
 from .catalog import fetch_icon, load_catalog, normalize, refresh_catalog
-from .chrome import drag_window, remove_native_caption
+from .chrome import bind_window_drag, remove_native_caption
 from .controls import GameButton, InlineDialog, SearchBox, Tabs, rounded_box
 from .model import (
     UNKNOWN, Prices, Recipe, ServerHasPrices, Store, clean_name, craft_cost, format_amount, key, shared_reading_date,
@@ -159,8 +159,7 @@ class App:
             return
         self.custom_header = True
         self.window_actions.pack(side="left")
-        for widget in (self.header, self.version_label, self.app_title):
-            widget.bind("<ButtonPress-1>", lambda _: drag_window(self.root))
+        bind_window_drag(self.root, self.header, self.version_label, self.app_title)
         self.root.bind("<Configure>", self.update_maximize_button, add="+")
 
     def toggle_maximized(self):
