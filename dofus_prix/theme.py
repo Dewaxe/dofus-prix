@@ -19,13 +19,15 @@ TEXT = "#f4ede6"
 MUTED = "#c5b9b0"
 DIM = "#a99c92"
 GOLD = "#f4c985"
+POSITIVE = "#a9d57d"
+NEGATIVE = "#f48e85"
 SELECTED = "#534031"
 
 
 def configure_theme(window):
     window.configure(background=BACKGROUND)
     register_fonts()
-    family = "Open Sans"
+    family = "Open Sans SemiBold"
     font.nametofont("TkDefaultFont", root=window).configure(family=family, size=10)
     font.nametofont("TkTextFont", root=window).configure(family=family, size=10)
     style = ttk.Style(window)
@@ -42,17 +44,23 @@ def configure_theme(window):
     style.configure("SurfaceMuted.TLabel", background=SURFACE, foreground=MUTED)
     style.configure("InsetMuted.TLabel", background=SUNKEN, foreground=MUTED)
     style.configure("Wine.TLabel", background=WINE, foreground=TEXT, font=("Montserrat ExtraBold", -24))
+    style.configure("ModalTitle.TLabel", background=WINE, foreground=TEXT, font=("Montserrat ExtraBold", -21))
     style.configure("Version.TLabel", background=WINE, foreground="#f2d5d9", font=(family, 9))
     style.configure("DialogTitle.TLabel", background=RAISED, font=(family, 13))
     style.configure("Heading.TLabel", background=SURFACE, font=(family, 18))
     style.configure("Section.TLabel", background=SURFACE, font=(family, 11))
     style.configure("EmptyHeading.TLabel", background=SURFACE, font=(family, 15))
     style.configure("AmountLabel.TLabel", background=RAISED, foreground=MUTED, font=(family, 9))
-    style.configure("Amount.TLabel", background=RAISED, foreground=GOLD, font=(family, 18))
+    style.configure("Amount.TLabel", background=RAISED, foreground=GOLD, font=(family, 16))
+    style.configure("Estimated.TLabel", background=RAISED, foreground=MUTED, font=(family, 15))
+    style.configure("Savings.TLabel", background=RAISED, foreground=TEXT, font=(family, 15))
+    style.configure("Positive.TLabel", background=RAISED, foreground=POSITIVE, font=(family, 15))
+    style.configure("Negative.TLabel", background=RAISED, foreground=NEGATIVE, font=(family, 15))
     style.configure("Incomplete.TLabel", background=RAISED, foreground=MUTED, font=(family, 14))
-    style.configure("DetailTitle.TLabel", background=SUNKEN, font=(family, 10))
-    style.configure("DetailAmount.TLabel", background=SUNKEN, foreground=TEXT, font=(family, 10))
-    style.configure("ItemPrice.TLabel", background=SURFACE, foreground=GOLD, font=(family, 11))
+    style.configure("DetailAmount.TLabel", background=SUNKEN, foreground=MUTED, font=(family, 10))
+    style.configure("MarketAmount.TLabel", background=SUNKEN, foreground=GOLD, font=(family, 11))
+    style.configure("ItemPrice.TLabel", background=SURFACE, foreground=GOLD, font=(family, 12))
+    style.configure("ItemAverage.TLabel", background=SURFACE, foreground=MUTED, font=(family, 10))
     style.configure("Small.TLabel", background=SURFACE, foreground=MUTED, font=(family, 9))
 
     style.configure(

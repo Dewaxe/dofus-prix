@@ -12,11 +12,12 @@ class MoneyLabel(ttk.Label):
         super().__init__(parent, compound="right", **options)
         self.symbol = symbol
 
-    def show(self, amount, *, prefix="", empty=UNKNOWN):
+    def show(self, amount, *, prefix="", empty=UNKNOWN, signed=False):
         if amount is None:
             self.configure(text=empty, image="")
         else:
-            self.configure(text=f"{prefix}{format_amount(amount)}  ", image=self.symbol)
+            sign = "+" if signed and amount > 0 else ""
+            self.configure(text=f"{prefix}{sign}{format_amount(amount)}\u2009", image=self.symbol)
 
 
 @dataclass(frozen=True)
@@ -24,6 +25,7 @@ class Amount:
     value: object = None
     note: str = ""
     empty: str = UNKNOWN
+    market: bool = False
 
 
 @dataclass(frozen=True)
@@ -60,6 +62,7 @@ class RowList(ttk.Frame):
         family = font.nametofont("TkDefaultFont", root=parent).actual("family")
         self.body_font = font.Font(root=parent, family=family, size=10)
         self.price_font = font.Font(root=parent, family=family, size=10)
+        self.market_font = font.Font(root=parent, family=family, size=11)
         self.small_font = font.Font(root=parent, family=family, size=9)
         self.row_height = max(46, self.body_font.metrics("linespace") * 2 + 9)
         self.header_height = self.body_font.metrics("linespace") + 16
@@ -238,7 +241,8 @@ class RowList(ttk.Frame):
         canvas.create_text(13, self.header_height // 2, text=self.name_heading, anchor="w",
                            fill=MUTED, font=self.small_font)
         for (label, _), edge in zip(self.columns, reversed(edges[:-1])):
-            canvas.create_text(edge, self.header_height // 2, text=label, anchor="e", fill=MUTED, font=self.small_font)
+            color = GOLD if label == "Prix HDV" else MUTED
+            canvas.create_text(edge, self.header_height // 2, text=label, anchor="e", fill=color, font=self.small_font)
         canvas.create_line(2, self.header_height - 1, width - 3, self.header_height - 1, fill=BORDER)
         if self.max_offset():
             top, size, _ = self.thumb()
@@ -273,8 +277,8 @@ class RowList(ttk.Frame):
             return
         baseline = y - 7 if amount.note else y
         width = self.symbol.width()
-        canvas.create_image(edge - width / 2, baseline, image=self.symbol)
-        canvas.create_text(edge - width - 5, baseline, text=format_amount(amount.value), anchor="e",
-                           fill=TEXT, font=self.price_font)
+        canvas.create_image(edge - width / 2, baseline + 1, image=self.symbol)
+        canvas.create_text(edge - width - 3, baseline, text=format_amount(amount.value), anchor="e",
+                           fill=GOLD if amount.market else MUTED, font=self.market_font if amount.market else self.price_font)
         if amount.note:
             canvas.create_text(edge, y + 9, text=amount.note, anchor="e", fill=MUTED, font=self.small_font)

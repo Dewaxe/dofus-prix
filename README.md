@@ -1,18 +1,20 @@
 # Dofus Prix
 
-Dofus Prix 0.04 est une application Windows pour comparer le prix d’achat d’un objet dans Dofus 3 avec le coût de sa fabrication.
+Dofus Prix 0.05 est une application Windows pour comparer le prix d’achat d’un objet dans Dofus 3 avec le coût de sa fabrication.
 
 ## Comparaisons à afficher
 
-| Comparaison | Prix fondé sur les offres en HDV | Prix fondé sur les prix moyens estimés |
+| Comparaison | Prix fondé sur les offres en HDV | Prix fondé sur les prix moyens |
 | --- | --- | --- |
-| Achat de l’objet | Prix le plus bas connu pour l’objet en hôtel de vente (HDV) | Prix moyen estimé de l’objet |
-| Achat de chaque ingrédient | Prix le plus bas connu pour l’ingrédient en HDV | Prix moyen estimé de l’ingrédient |
-| Fabrication de l’objet | Coût des ingrédients de la recette à partir des offres en HDV | Coût des ingrédients de la recette à partir de leurs prix moyens estimés |
+| Achat de l’objet | Prix le plus bas connu pour l’objet en hôtel de vente (HDV) | Prix moyen de l’objet |
+| Achat de chaque ingrédient | Prix le plus bas connu pour l’ingrédient en HDV | Prix moyen de l’ingrédient |
+| Fabrication de l’objet | Coût des ingrédients de la recette à partir des offres en HDV | Coût des ingrédients de la recette à partir de leurs prix moyens |
 
 Les prix de l’objet et de ses ingrédients sont lus directement dans le jeu lorsqu’ils sont visibles. L’application charge au démarrage le catalogue français de la version stable publiée par [Dofusdude](https://github.com/dofusdude/dofus3-main), avec toutes les recettes de l’export et les quantités d’ingrédients. Le premier lancement nécessite Internet. Les lancements suivants peuvent utiliser le catalogue enregistré localement. Les icônes du jeu proviennent du [service d’images de Dofusdude](https://docs.dofusdu.de/dofus3/v1/) et sont mises en cache à leur premier affichage. Les données et les illustrations du jeu appartiennent à Ankama.
 
-Les deux coûts de fabrication utilisent les quantités de la recette. Pour l’achat en HDV, Dofus Prix cherche la combinaison de lots relevés la moins chère qui couvre le besoin. La colonne HDV indique la quantité réellement achetée si les lots imposent un surplus. Le calcul suppose qu’il est possible de racheter des lots au prix relevé. Le prix moyen estimé est ramené à la quantité requise ou produite. La ligne sélectionnée affiche les tailles de lots, les prix et les dates de relevé.
+Les deux coûts de fabrication utilisent les quantités de la recette. Pour l’achat en HDV, Dofus Prix cherche la combinaison de lots relevés la moins chère qui couvre le besoin. La colonne HDV indique la quantité réellement achetée si les lots imposent un surplus. Le calcul suppose qu’il est possible de racheter des lots au prix relevé. Le prix moyen est ramené à la quantité requise ou produite. L’économie correspond au prix d’achat en HDV moins le prix du craft. La ligne sélectionnée affiche les tailles de lots, les prix et les dates de relevé, regroupées lorsqu’elles sont à cinq minutes ou moins les unes des autres.
+
+Dans **Comparaison**, **Ajuster les quantités** permet d’exclure des unités ou un ingrédient entier. Les prix de la fiche et l’économie utilisent alors les achats restants. Les exclusions sont conservées pour la recette et le serveur jusqu’à la fermeture de l’application. Le catalogue calcule toujours le prix des recettes complètes.
 
 ## Lancement sous Windows
 

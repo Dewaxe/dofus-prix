@@ -1,5 +1,6 @@
 import tkinter as tk
-from tkinter import font
+from math import sqrt
+from tkinter import font, ttk
 
 from .theme import BORDER, DIM, GOLD, MUTED, SUNKEN, SURFACE, TEXT
 
@@ -34,13 +35,16 @@ def tracked_text(canvas, x, y, text, typeface, spacing, color):
 
 
 class GameButton(tk.Canvas):
-    def __init__(self, parent, text, command, *, primary=False, image=None, background=SURFACE, width=0):
+    def __init__(self, parent, text, command, *, primary=False, image=None, background=SURFACE,
+                 width=0, flat=False, icon_offset=0):
         super().__init__(parent, height=35, background=background, borderwidth=0, highlightthickness=0, takefocus=True)
         self.command = command
         self.primary = primary
         self.image = image
+        self.flat = flat
+        self.icon_offset = icon_offset
         self.minimum_width = width
-        self.font = font.Font(root=parent, family="Montserrat", size=-14, weight="bold")
+        self.font = font.Font(root=parent, family="Montserrat ExtraBold", size=-14)
         self.enabled = True
         self.hover = False
         self.pressed = False
@@ -61,7 +65,8 @@ class GameButton(tk.Canvas):
             self.primary = primary
         self.label_width = tracked_width(self.font, self.text, 1)
         image_width = self.image.width() + (7 if text else 0) if self.image else 0
-        self.configure(width=max(self.minimum_width, int(self.label_width + image_width + 25)))
+        padding = 13 if self.flat else 25
+        self.configure(width=max(self.minimum_width, int(self.label_width + image_width + padding)))
         self.draw()
 
     def set_enabled(self, enabled):
@@ -114,22 +119,27 @@ class GameButton(tk.Canvas):
             light, dark = dark, blend(dark, "#211710", .22)
         elif self.hover:
             light, dark = blend(light, "#ffe4be", .13), blend(dark, "#ffe4be", .10)
-        if self.enabled and self.focus_get() == self:
-            edge = GOLD if self.primary else "#bbafa6"
+        elif self.focus_get() == self:
+            light = blend(light, "#e0d4c8", .08)
 
-        rounded_box(self, 1, 3, width - 1, height - 1, fill="#131110")
-        rounded_box(self, 1, 1, width - 1, height - 3, fill=edge)
-        for y in range(2, height - 4):
-            corner = 1 if y in (2, height - 5) else 0
-            color = blend(light, dark, (y - 2) / max(1, height - 6))
-            self.create_line(2 + corner, y, width - 2 - corner, y, fill=color)
+        if not self.flat:
+            radius = 5
+            rounded_box(self, 1, 3, width - 1, height - 1, radius=radius, fill="#131110")
+            rounded_box(self, 1, 1, width - 1, height - 3, radius=radius, fill=edge)
+            for y in range(2, height - 4):
+                distance = min(y - 2, height - 5 - y)
+                corner = 0 if distance >= radius else round(radius - sqrt(radius ** 2 - (radius - distance - .5) ** 2))
+                color = blend(light, dark, (y - 2) / max(1, height - 6))
+                self.create_line(2 + corner, y, width - 2 - corner, y, fill=color)
+        elif self.hover and self.enabled:
+            label = GOLD
         middle = (height - 2) // 2
         x = (width - self.label_width) / 2
         if self.image:
             image_width = self.image.width()
             gap = 7 if self.text else 0
             x -= (image_width + gap) / 2
-            self.create_image(x, middle, anchor="w", image=self.image)
+            self.create_image(x, middle + self.icon_offset, anchor="w", image=self.image)
             x += image_width + gap
         tracked_text(self, x, middle + 1, self.text, self.font, 1, "#201814")
         tracked_text(self, x, middle, self.text, self.font, 1, label)
@@ -142,7 +152,7 @@ class Tabs(tk.Canvas):
         self.select = select
         self.active = self.labels[0]
         self.hover = None
-        self.font = font.Font(root=parent, family="Montserrat Medium", size=-14)
+        self.font = font.Font(root=parent, family="Montserrat SemiBold", size=-14)
         self.widths = [tracked_width(self.font, label.upper(), 1.5) + 52 for label in self.labels]
         self.bind("<Configure>", self.draw)
         self.bind("<Motion>", self.move)
@@ -269,3 +279,68 @@ class SearchBox(tk.Canvas):
             self.placeholder.place(x=31, y=4, height=26)
         else:
             self.placeholder.place_forget()
+
+
+class InlineDialog(tk.Frame):
+    def __init__(self, root, title):
+        super().__init__(root, background="#181615", borderwidth=0, highlightthickness=0)
+        self.root = root
+        self.panel = ttk.Frame(self, style="Surface.TFrame")
+        self.panel.place(relx=.5, rely=.5, anchor="center")
+        ttk.Label(self.panel, text=title, style="ModalTitle.TLabel", anchor="center", padding=(12, 8)).pack(fill="x")
+        self.body = ttk.Frame(self.panel, style="Surface.TFrame", padding=(14, 12))
+        self.body.pack(fill="both")
+        tk.Frame(self.panel, height=1, background=BORDER).pack(fill="x")
+        self.actions = ttk.Frame(self.panel, style="Surface.TFrame", padding=(14, 9))
+        self.actions.pack(fill="x")
+
+    def open(self, focus):
+        self.previous_grab = self.root.grab_current()
+        self.previous_focus = self.root.focus_get()
+        self.focus_target = focus
+        self.tag = "InlineModal" + str(self).replace(".", "_")
+        self.bindings = {
+            "<Escape>": self.dismiss,
+            "<Tab>": lambda event: self.cycle(event, True),
+            "<Shift-Tab>": lambda event: self.cycle(event, False),
+            "<ISO_Left_Tab>": lambda event: self.cycle(event, False),
+        }
+        for sequence, callback in self.bindings.items():
+            self.bindings[sequence] = self.bind_class(self.tag, sequence, callback)
+        self.add_bindtag(self, self.tag)
+        self.place(x=0, y=0, relwidth=1, relheight=1)
+        self.lift()
+        self.update_idletasks()
+        self.grab_set()
+        focus.focus_set()
+
+    def add_bindtag(self, widget, tag):
+        widget.bindtags((tag, *widget.bindtags()))
+        for child in widget.winfo_children():
+            self.add_bindtag(child, tag)
+
+    def cycle(self, event, forward):
+        target = event.widget
+        while True:
+            current = target.tk_focusNext() if forward else target.tk_focusPrev()
+            if not current:
+                break
+            if current == event.widget or str(current).startswith(str(self) + "."):
+                current.focus_set()
+                break
+            target = current
+        return "break"
+
+    def dismiss(self, _event=None):
+        self.close()
+        return "break"
+
+    def close(self):
+        for sequence, command in self.bindings.items():
+            self.unbind_class(self.tag, sequence)
+            self.root.deletecommand(command)
+        self.destroy()
+        if self.previous_grab and self.previous_grab.winfo_exists():
+            self.previous_grab.grab_set()
+        if self.previous_focus and self.previous_focus.winfo_exists():
+            self.previous_focus.focus_set()

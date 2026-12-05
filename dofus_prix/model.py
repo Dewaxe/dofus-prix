@@ -3,7 +3,7 @@ import re
 import sqlite3
 import unicodedata
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 
@@ -120,6 +120,23 @@ def craft_cost(rows):
     )
 
 
+def shared_reading_date(dates):
+    """Return one date for the largest group spanning at most five minutes."""
+    present = sorted((datetime.fromisoformat(value), index) for index, value in enumerate(dates) if value)
+    if not present:
+        return None, dates
+    groups = [
+        [entry for entry in present[start:] if entry[0] - first <= timedelta(minutes=5)]
+        for start, (first, _) in enumerate(present)
+    ]
+    group = max(groups, key=lambda entries: (len(entries), entries[-1][0]))
+    if len(group) == 1 and len(present) > 1:
+        return None, dates
+    common = dates[group[-1][1]]
+    indices = {index for _, index in group}
+    return common, [None if index in indices else value for index, value in enumerate(dates)]
+
+
 class Store:
     def __init__(self, path):
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -193,6 +210,9 @@ class Store:
             "SELECT item_key, name, seen FROM items WHERE server_key = ? ORDER BY seen DESC, item_key",
             (key(server),),
         ).fetchall()
+
+    def latest_reading(self, server):
+        return self.db.execute("SELECT MAX(seen) FROM items WHERE server_key = ?", (key(server),)).fetchone()[0]
 
     def prices(self, server, name, item_id=None):
         row = self.db.execute("""

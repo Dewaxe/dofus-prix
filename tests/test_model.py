@@ -3,10 +3,20 @@ import unittest
 from decimal import Decimal
 from pathlib import Path
 
-from dofus_prix.model import Recipe, ServerHasPrices, Store, craft_cost, format_amount, parse_amount, purchase
+from dofus_prix.model import Recipe, ServerHasPrices, Store, craft_cost, format_amount, parse_amount, purchase, shared_reading_date
 
 
 class PricesTest(unittest.TestCase):
+    def test_dates_within_five_minutes_share_one_timestamp_and_keep_an_outlier(self):
+        first = "2026-12-05T13:00:00+00:00"
+        latest_in_group = "2026-12-05T13:05:00+00:00"
+        outlier = "2026-12-05T14:00:00+00:00"
+        self.assertEqual(
+            shared_reading_date([outlier, first, None, latest_in_group]),
+            (latest_in_group, [outlier, None, None, None]),
+        )
+        self.assertEqual(shared_reading_date([first, outlier]), (None, [first, outlier]))
+
     def test_numeric_display_leaves_room_for_the_currency_symbol(self):
         self.assertEqual(format_amount(19_750), "19\u202f750")
         self.assertEqual(format_amount(Decimal("129.30")), "129,3")

@@ -21,7 +21,7 @@ def register_fonts():
 def load_icons(root):
     return {
         name: tk.PhotoImage(master=root, file=ASSETS / "icons" / f"{name}.png")
-        for name in ("recette", "craft", "kamas", "parametres", "lecture")
+        for name in ("recette", "craft", "kamas", "kamas-compact", "parametres", "lecture")
     }
 
 
