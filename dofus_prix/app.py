@@ -139,7 +139,7 @@ class App:
         footer.pack(side="bottom", fill="x")
         self.capture_button = GameButton(
             footer, "Démarrer la lecture", self.toggle_reader, primary=True, image=self.ui_icons["lecture"],
-            width=235, icon_offset=2,
+            icon_offset=2,
         )
         self.capture_button.set_enabled(False)
         self.capture_button.pack(side="right")
@@ -288,7 +288,6 @@ class App:
         self.recipe_actions.grid(row=2, column=0, sticky="ew")
         ttk.Label(self.recipe_actions, textvariable=self.exclusion_caption, style="Small.TLabel").pack(side="left")
         adjust = GameButton(self.recipe_actions, "Ajuster les quantités", self.adjust_recipe)
-        adjust.configure(height=29)
         adjust.pack(side="right")
 
         self.table = RowList(
@@ -552,7 +551,7 @@ class App:
         for row, (part, part_id, quantity) in enumerate(ingredients, 2):
             part_key = Store.item_key(part, part_id)
             variable = tk.StringVar(dialog, str(min(quantity, saved.get(part_key, 0))))
-            ttk.Label(content, text=part, style="Surface.TLabel", wraplength=265).grid(
+            ttk.Label(content, text=part, style="Surface.TLabel", wraplength=220).grid(
                 row=row, column=0, sticky="w", padx=(0, 10),
             )
             ttk.Label(content, text=format_amount(quantity), style="SurfaceMuted.TLabel").grid(
@@ -561,7 +560,6 @@ class App:
             field = ttk.Entry(content, textvariable=variable, width=8)
             field.grid(row=row, column=2, padx=(0, 6), pady=2, sticky="w")
             button = GameButton(content, "Tout", lambda field_value=variable, count=quantity: field_value.set(str(count)))
-            button.configure(height=27)
             button.grid(row=row, column=3, sticky="e")
             inputs.append((part_key, part, quantity, variable, field))
         feedback = tk.StringVar(dialog)
@@ -857,8 +855,8 @@ class App:
         update_selection()
         GameButton(group, "Ajouter", add).pack(side="right", padx=(6, 0))
         field.bind("<Return>", lambda _: add())
-        GameButton(actions, "Valider", save, primary=True, width=114).pack(side="right")
-        GameButton(actions, "Annuler", dialog.close, width=114).pack(side="right", padx=(0, 7))
+        GameButton(actions, "Valider", save, primary=True).pack(side="right")
+        GameButton(actions, "Annuler", dialog.close).pack(side="right", padx=(0, 7))
         dialog.open(selector if servers else field)
 
     def confirm_server_deletion(self, name, on_delete):
@@ -917,8 +915,8 @@ class App:
             dialog.close()
             self.start_reader(window, server)
 
-        GameButton(actions, "Démarrer", choose, primary=True, width=130).pack(side="right")
-        GameButton(actions, "Annuler", dialog.dismiss, width=130).pack(side="right", padx=(0, 7))
+        GameButton(actions, "Démarrer", choose, primary=True).pack(side="right")
+        GameButton(actions, "Annuler", dialog.dismiss).pack(side="right", padx=(0, 7))
         dialog.open(selection)
 
     def start_reader(self, window, server):

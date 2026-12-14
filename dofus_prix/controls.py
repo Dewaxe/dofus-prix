@@ -30,15 +30,17 @@ def tracked_text(canvas, x, y, text, typeface, spacing, color):
 
 class GameButton(tk.Canvas):
     def __init__(self, parent, text, command, *, primary=False, image=None, background=SURFACE,
-                 width=0, flat=False, icon_offset=0):
-        super().__init__(parent, height=35, background=background, borderwidth=0, highlightthickness=0, takefocus=True)
+                 width=None, flat=False, icon_offset=0):
+        if width is None:
+            width = (image.width() + 13 if image else 32) if flat else 192
+        super().__init__(parent, width=width, height=35 if flat else 32, background=background,
+                         borderwidth=0, highlightthickness=0, takefocus=True)
         self.command = command
         self.primary = primary
         self.image = image
         self.flat = flat
         self.icon_offset = icon_offset
-        self.minimum_width = width
-        self.font = font.Font(root=parent, family="Montserrat ExtraBold", size=-14)
+        self.font = font.Font(root=parent, family="Montserrat ExtraBold", size=-11)
         self.enabled = True
         self.hover = False
         self.pressed = False
@@ -58,10 +60,7 @@ class GameButton(tk.Canvas):
         self.text = text.upper()
         if primary is not None:
             self.primary = primary
-        self.label_width = tracked_width(self.font, self.text, 1)
-        image_width = self.image.width() + (7 if text else 0) if self.image else 0
-        padding = 13 if self.flat else 25
-        self.configure(width=max(self.minimum_width, int(self.label_width + image_width + padding)))
+        self.label_width = tracked_width(self.font, self.text, 0)
         self.draw()
 
     def set_enabled(self, enabled):
@@ -147,8 +146,8 @@ class GameButton(tk.Canvas):
             x -= (image_width + gap) / 2
             self.create_image(x, middle + self.icon_offset, anchor="w", image=self.image)
             x += image_width + gap
-        tracked_text(self, x, middle + 1, self.text, self.font, 1, "#201814")
-        tracked_text(self, x, middle, self.text, self.font, 1, label)
+        tracked_text(self, x, middle + 1, self.text, self.font, 0, "#201814")
+        tracked_text(self, x, middle, self.text, self.font, 0, label)
 
 
 class Tabs(tk.Canvas):
