@@ -1,4 +1,5 @@
 import tkinter as tk
+from math import exp
 from tkinter import font, ttk
 
 from .assets import blend, rounded_image
@@ -188,23 +189,79 @@ class GameButton(tk.Canvas):
         tracked_text(self, x, middle, self.text, self.font, 0, label)
 
 
+TAB_SPACING = 1.65
+TAB_BACKGROUND = "#252524"
+TAB_TEXT = {"active": "#FFD194", "inactive": "#B2AAAB", "hover": "#FFFFFF"}
+TAB_UNDERLINES = {
+    "active": ("#F7C789", "#6B5C49"),
+    "inactive": ("#7D797A", "#7D797A"),
+    "hover": ("#EEEEEE", "#FFFFFF"),
+}
+TAB_GLOWS = {
+    "active": (.13, .22, (255, 197, 118)),
+    "hover": (.10, .16, (255, 255, 255)),
+}
+
+
+def tab_strip(master, width, height, slots):
+    line = height - 3  # Two underline rows above the shared separator.
+    glow_rows = [
+        bytearray(bytes.fromhex(blend(TAB_BACKGROUND, "#282827", y / (line - 1))[1:]) * width)
+        for y in range(line)
+    ]
+    rows = glow_rows + [bytearray(b"\x28\x28\x27" * width) for _ in range(2)]
+    rows.append(bytearray(b"\x48\x48\x47" * width))
+
+    broad_decay = [exp(-(line - 1 - y) / 11) for y in range(line)]
+    narrow_decay = [exp(-(line - 1 - y) / 4) for y in range(line)]
+    for state, left, right in slots:
+        start, stop = round(left) + 10, round(right) - 10
+        center = (start + stop - 1) / 2
+        if state in TAB_GLOWS:
+            broad, narrow, tint = TAB_GLOWS[state]
+            red, green, blue = tint
+            # At four broad standard deviations the contribution is below 0.02 RGB units.
+            # This span extends independently of the tab's hit area.
+            for x in range(max(0, round(center) - 92), min(width, round(center) + 93)):
+                offset = x - center
+                broad_gain = broad * exp(-.5 * (offset / 23) ** 2)
+                narrow_gain = narrow * exp(-.5 * (offset / 10) ** 2)
+                pixel = x * 3
+                for y, row in enumerate(glow_rows):
+                    strength = broad_gain * broad_decay[y] + narrow_gain * narrow_decay[y]
+                    row[pixel] += round(strength * red)
+                    row[pixel + 1] += round(strength * green)
+                    row[pixel + 2] += round(strength * blue)
+
+        middle, ends = TAB_UNDERLINES[state]
+        half_width = max(1, (stop - start - 1) // 2)
+        for x in range(max(0, start), min(width, stop)):
+            ratio = 1 - min(x - start, stop - 1 - x) / half_width
+            rgb = bytes.fromhex(blend(middle, ends, ratio)[1:])
+            pixel = slice(x * 3, x * 3 + 3)
+            rows[line][pixel] = rgb
+            rows[line + 1][pixel] = rgb
+
+    header = f"P6\n{width} {height}\n255\n".encode("ascii")
+    return tk.PhotoImage(master=master, data=header + b"".join(rows), format="ppm")
+
+
 class Tabs(tk.Canvas):
     def __init__(self, parent, labels, select):
-        super().__init__(parent, height=44, background="#252323", borderwidth=0, highlightthickness=0, takefocus=True)
+        super().__init__(parent, height=44, background=TAB_BACKGROUND, borderwidth=0, highlightthickness=0, takefocus=True)
         self.labels = tuple(labels)
         self.select = select
         self.active = self.labels[0]
         self.hover = None
-        self.font = font.Font(root=parent, family="Montserrat SemiBold", size=-14)
-        self.widths = [tracked_width(self.font, label.upper(), 1.5) + 52 for label in self.labels]
+        self.font = font.Font(root=parent, family="Montserrat Medium", size=-14)
+        self.widths = [tracked_width(self.font, label.upper(), TAB_SPACING) + 52 for label in self.labels]
+        self.surface_key = None
         self.bind("<Configure>", self.draw)
         self.bind("<Motion>", self.move)
         self.bind("<Leave>", self.leave)
         self.bind("<Button-1>", self.click)
         self.bind("<Left>", lambda _: self.step(-1))
         self.bind("<Right>", lambda _: self.step(1))
-        self.bind("<FocusIn>", self.draw)
-        self.bind("<FocusOut>", self.draw)
 
     def set_active(self, label):
         self.active = label
@@ -242,28 +299,22 @@ class Tabs(tk.Canvas):
         return "break"
 
     def draw(self, _event=None):
-        self.delete("all")
         width, height = self.winfo_width(), self.winfo_height()
         if width < 5 or height < 5:
             return
-        for y in range(2, height - 1, 3):
-            self.create_line(0, y, width, y, fill="#272525")
-        baseline = height - 1
-        self.create_line(0, baseline, width, baseline, fill="#585455")
+        key = width, height, self.active, self.hover
+        if key == self.surface_key:
+            return
+        slots = []
         for label, left, right in self.slots():
-            text = label.upper()
-            color = "#B5B1B3"
-            if label == self.active:
-                color = "#FFCE85"
-                for distance in range(6, 0, -1):
-                    alpha = .20 * (1 - distance / 7)
-                    self.create_line(left + distance * 3, baseline - distance, right - distance * 3,
-                                     baseline - distance, fill=blend("#252323", color, alpha))
-                self.create_line(left, baseline, right, baseline, fill=color)
-            elif label == self.hover:
-                color = "#E8C59B"
-                self.create_line(left, baseline, right, baseline, fill="#AA8868")
-            tracked_text(self, left + 26, (height - 2) // 2, text, self.font, 1.5, color)
+            state = "hover" if label == self.hover else "active" if label == self.active else "inactive"
+            slots.append((state, left, right))
+        self.strip = tab_strip(self, width, height, slots)
+        self.surface_key = key
+        self.delete("all")
+        self.create_image(0, 0, anchor="nw", image=self.strip)
+        for label, (state, left, _) in zip(self.labels, slots):
+            tracked_text(self, left + 26, (height - 2) // 2, label.upper(), self.font, TAB_SPACING, TAB_TEXT[state])
 
 
 class SearchBox(tk.Canvas):
