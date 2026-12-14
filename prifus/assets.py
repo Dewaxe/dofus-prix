@@ -53,6 +53,15 @@ def corner_coverages(radius):
     )
 
 
+def rgba_image(master, width, height, rows):
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    header = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
+    data = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+    return tk.PhotoImage(master=master, data=data, format="png")
+
+
 def rounded_image(master, width, height, radius, fill, *, bottom=None, cutout=False):
     radius = min(radius, width // 2, height // 2)
     corners = corner_coverages(radius)
@@ -69,12 +78,7 @@ def rounded_image(master, width, height, radius, fill, *, bottom=None, cutout=Fa
         rows.extend((rgb + (b"\x00" if cutout else b"\xff")) * (width - 2 * len(side)))
         rows.extend(b"".join(rgb + bytes((opacity,)) for opacity in reversed(side)))
 
-    def chunk(kind, data):
-        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
-
-    header = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
-    data = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
-    return tk.PhotoImage(master=master, data=data, format="png")
+    return rgba_image(master, width, height, rows)
 
 
 def round_icon(image, radius=4):
