@@ -22,6 +22,7 @@ GOLD = "#f4c985"
 POSITIVE = "#a9d57d"
 NEGATIVE = "#f48e85"
 SELECTED = "#534031"
+TABLE_ROW = "#353230"
 
 
 def configure_theme(window):
@@ -62,11 +63,14 @@ def configure_theme(window):
     style.configure("ItemPrice.TLabel", background=SURFACE, foreground=GOLD, font=(family, 12))
     style.configure("ItemAverage.TLabel", background=SURFACE, foreground=MUTED, font=(family, 10))
     style.configure("Small.TLabel", background=SURFACE, foreground=MUTED, font=(family, 9))
-    for role, background, size in (("Item", SURFACE, 12), ("Row", SURFACE, 10), ("Card", RAISED, 16)):
+    for role, background, size in (("Item", SURFACE, 12), ("Row", TABLE_ROW, 10), ("Card", RAISED, 16)):
         style.configure(f"{role}Market.TLabel", background=background, foreground=GOLD, font=(family, size))
         style.configure(f"{role}Estimate.TLabel", background=background, foreground="#b7b7b7", font=(family, size))
-    style.configure("Surface.TCheckbutton", background=SURFACE, foreground=TEXT)
-    style.map("Surface.TCheckbutton", background=[("active", SURFACE)])
+    style.configure("TableRow.TFrame", background=TABLE_ROW)
+    style.configure("TableRow.TLabel", background=TABLE_ROW)
+    style.configure("TableSmall.TLabel", background=TABLE_ROW, foreground=MUTED, font=(family, 9))
+    style.configure("TableRow.TCheckbutton", background=TABLE_ROW, foreground=TEXT)
+    style.map("TableRow.TCheckbutton", background=[("active", TABLE_ROW)])
 
     style.configure(
         "TEntry", background=SUNKEN, fieldbackground=SUNKEN, foreground=TEXT, bordercolor=BORDER,

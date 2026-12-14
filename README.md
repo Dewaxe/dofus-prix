@@ -1,16 +1,16 @@
 # Dofus Prix
 
-Dofus Prix 0.07 est une application Windows pour comparer le prix d’achat d’un objet dans Dofus 3 avec le coût de sa fabrication.
+Dofus Prix 0.07.01 est une application Windows pour comparer le prix d’achat d’un objet dans Dofus 3 avec le coût de sa fabrication.
 
 ## Comparer les coûts
 
 Le **Prix** affiche en jaune le coût calculé à partir des offres en hôtel de vente (HDV) relevées sur le serveur sélectionné. Quand aucune offre n'est connue, le prix moyen relevé dans le jeu apparaît en gris s'il est disponible. Survolez un prix pour voir l'âge de son dernier relevé. Pour un total, l'âge correspond au relevé le plus récent parmi les prix utilisés.
 
-Le calcul achète la quantité requise lorsqu'une combinaison de lots le permet. Si un surplus est nécessaire, il choisit la plus petite quantité possible. À quantité égale, il retient la combinaison la moins chère. Pour 12 unités disponibles en lots de 1, 10 et 100, il compare donc les combinaisons de 12 unités. La mention **k moyen** sous le prix d'un ingrédient indique le meilleur tarif unitaire de tous ses lots relevés.
+Le calcul achète la quantité requise lorsqu'une combinaison de lots le permet. Si un surplus est nécessaire, il choisit la plus petite quantité possible. À quantité égale, il retient la combinaison la moins chère. Pour 12 unités disponibles en lots de 1, 10 et 100, il compare donc les combinaisons de 12 unités. Le montant indiqué comme **moyen** sous le prix d'un ingrédient correspond au meilleur tarif unitaire parmi ses lots relevés, arrondi au kama supérieur. Il s'affiche si le montant arrondi diffère du prix principal.
 
 Le **Prix du craft** couvre la recette complète. Le **Prix du craft restant** déduit le stock saisi dans la colonne **Possédé**. Cochez **Tout** pour renseigner directement la quantité requise. L'économie compare le prix d'achat au prix du craft complet. Le total est marqué **Incomplet** dès qu'un prix nécessaire est inconnu.
 
-Ajoutez un objet à vos **Favoris** depuis sa fiche. Dans **Liste**, retrouvez les prix et les dates de lecture, ainsi que les totaux d'achat et de fabrication. Pour les recettes qui produisent plusieurs exemplaires, la comparaison porte sur une fabrication. Cochez **Exclure** pour retirer les ingrédients de l'objet de l'onglet **Recettes**. Celui-ci regroupe les ingrédients requis pour les favoris inclus et déduit le stock une fois par ingrédient. Les favoris et le stock sont conservés par serveur.
+Ajoutez un objet à vos **Favoris** depuis sa fiche. Dans **Liste**, la colonne **Dernière lecture** affiche la plus ancienne des dernières lectures disponibles pour l'objet et les ingrédients de sa recette. Pour les recettes qui produisent plusieurs exemplaires, la comparaison porte sur une fabrication. Cochez **Exclure** pour retirer les ingrédients de l'objet de l'onglet **Recettes**. Celui-ci regroupe les ingrédients requis pour les favoris inclus et déduit le stock une fois par ingrédient. Les favoris et le stock sont conservés par serveur.
 
 Le catalogue français de la version stable publiée par [Dofusdude](https://github.com/dofusdude/dofus3-main) fournit les objets, les recettes et les quantités. Le premier lancement nécessite Internet. Les lancements suivants peuvent utiliser le catalogue enregistré localement. Les icônes proviennent du [service d'images de Dofusdude](https://docs.dofusdu.de/dofus3/v1/) et sont mises en cache à leur premier affichage. Les données et les illustrations du jeu appartiennent à Ankama.
 

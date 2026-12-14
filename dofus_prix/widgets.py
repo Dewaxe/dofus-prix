@@ -4,7 +4,7 @@ from tkinter import font, ttk
 
 from .controls import rounded_box
 from .model import UNKNOWN, format_amount, relative_date
-from .theme import BORDER, DIM, GOLD, MUTED, SELECTED, SUNKEN, SURFACE, TEXT
+from .theme import BORDER, DIM, GOLD, MUTED, SELECTED, SUNKEN, TABLE_ROW, TEXT
 
 
 class ReadingHint:
@@ -57,40 +57,133 @@ class Amount:
     date: str | None = None
 
 
+class TableScrollbar(tk.Canvas):
+    def __init__(self, parent, move, *, top=0):
+        super().__init__(parent, background=SUNKEN, highlightthickness=0, width=13, takefocus=False)
+        self.move = move
+        self.top = top
+        self.first, self.last = 0.0, 1.0
+        self.drag_origin = 0
+        self.bind("<Configure>", self.draw)
+        self.bind("<Button-1>", self.grab_thumb)
+        self.bind("<B1-Motion>", self.drag_thumb)
+
+    def set(self, first, last):
+        self.first, self.last = float(first), float(last)
+        self.draw()
+
+    def thumb(self):
+        space = max(0, self.winfo_height() - self.top - 3)
+        visible = self.last - self.first
+        size = min(space, max(19, round(space * visible)))
+        travel = space - size
+        position = self.top + round(travel * self.first / max(1e-9, 1 - visible))
+        return position, size, travel
+
+    def grab_thumb(self, event):
+        y, size, _ = self.thumb()
+        self.drag_origin = event.y - y if y <= event.y <= y + size else size // 2
+        self.drag_thumb(event)
+
+    def drag_thumb(self, event):
+        _, _, travel = self.thumb()
+        if travel > 0:
+            fraction = (event.y - self.top - self.drag_origin) / travel
+            self.move(max(0, min(1, fraction)) * (1 - (self.last - self.first)))
+
+    def draw(self, _event=None):
+        self.delete("all")
+        if self.last - self.first < 1:
+            top, size, _ = self.thumb()
+            if size > 6:
+                self.create_rectangle(5, self.top, 11, self.winfo_height() - 3, fill="#282422", outline="")
+                self.create_line(8, top + 3, 8, top + size - 3, fill="#96887e", width=5, capstyle="round")
+
+
 class ScrollTable(ttk.Frame):
     def __init__(self, parent, headings, *, stretch=1):
-        super().__init__(parent, style="Surface.TFrame")
-        self.canvas = tk.Canvas(self, background=SURFACE, highlightthickness=0, height=48)
-        scrollbar = ttk.Scrollbar(self, orient="vertical", command=self.canvas.yview)
-        self.canvas.configure(yscrollcommand=scrollbar.set)
-        scrollbar.pack(side="right", fill="y")
+        super().__init__(parent, style="Inset.TFrame")
+        self.headings = headings
+        body_font = font.nametofont("TkDefaultFont", root=parent)
+        self.text_font = font.Font(root=parent, family=body_font.actual("family"), size=9)
+        self.header_height = body_font.metrics("linespace") + 16
+        self.canvas = tk.Canvas(self, background=SUNKEN, highlightthickness=0, height=48, yscrollincrement=1)
+        self.track = TableScrollbar(self, self.canvas.yview_moveto, top=self.header_height)
+        self.canvas.configure(yscrollcommand=self.track.set)
+        self.track.pack(side="right", fill="y")
+        self.header = tk.Canvas(self, background=SUNKEN, highlightthickness=0, height=self.header_height)
+        self.header.pack(fill="x")
         self.canvas.pack(side="left", fill="both", expand=True)
-        self.body = ttk.Frame(self.canvas, style="Surface.TFrame")
-        content = self.canvas.create_window(0, 0, window=self.body, anchor="nw")
-        self.canvas.bind("<Configure>", lambda event: self.canvas.itemconfigure(content, width=event.width))
-        self.body.bind("<Configure>", lambda _: self.canvas.configure(scrollregion=self.canvas.bbox(content)))
+        self.body = ttk.Frame(self.canvas, style="Inset.TFrame")
+        self.content = self.canvas.create_window(0, 0, window=self.body, anchor="nw")
+        self.canvas.bind("<Configure>", self.resize)
+        self.body.bind("<Configure>", self.layout)
+        for column, heading in enumerate(headings):
+            self.body.columnconfigure(column, minsize=self.text_font.measure(heading) + 18)
+        self.body.columnconfigure(0, minsize=42)
         self.body.columnconfigure(stretch, weight=1)
         self.rows = []
-        for column, heading in enumerate(headings):
-            ttk.Label(self.body, text=heading, style="Small.TLabel").grid(
-                row=0, column=column, sticky="w", padx=5, pady=(0, 4),
-            )
-        self.canvas.bind("<MouseWheel>", self.wheel)
+        self.backdrops = {}
+        self.heading_job = None
+        for widget in (self.canvas, self.track, self.header):
+            widget.bind("<MouseWheel>", self.wheel)
+
+    def resize(self, event):
+        self.canvas.itemconfigure(self.content, width=event.width)
+        self.queue_headings()
+
+    def layout(self, _event):
+        self.canvas.configure(scrollregion=self.canvas.bbox(self.content))
+        self.queue_headings()
+
+    def queue_headings(self):
+        if self.heading_job is None:
+            self.heading_job = self.after_idle(self.draw_headings)
+
+    def draw_headings(self):
+        self.heading_job = None
+        self.header.delete("all")
+        for column, heading in enumerate(self.headings):
+            x, _, width, _ = self.body.grid_bbox(column, 0)
+            align = "w" if column < 2 else "e" if heading in {"Requis", "Prix", "Prix du craft"} else "center"
+            edge = x + 7 if align == "w" else x + width - 7 if align == "e" else x + width / 2
+            self.header.create_text(edge, self.header_height // 2, text=heading, anchor=align,
+                                    fill=MUTED, font=self.text_font)
+        self.header.create_line(2, self.header_height - 1, self.header.winfo_width() - 3,
+                                self.header_height - 1, fill=BORDER)
 
     def add(self, widget, row, column, sticky="w"):
-        widget.grid(row=row + 1, column=column, sticky=sticky, padx=5, pady=3)
+        if row not in self.backdrops:
+            backdrop = tk.Canvas(self.body, background=SUNKEN, highlightthickness=0, width=1, height=1)
+            backdrop.grid(row=row, column=0, columnspan=len(self.headings), sticky="nsew", padx=(1, 2), pady=(1, 4))
+            backdrop.tk.call("lower", backdrop._w)
+            backdrop.bind("<Configure>", self.draw_backdrop)
+            backdrop.bind("<MouseWheel>", self.wheel)
+            self.backdrops[row] = backdrop
+            self.body.rowconfigure(row, minsize=46)
+        widget.grid(row=row, column=column, sticky=sticky, padx=7, pady=(5, 8))
+        widget.bind("<Configure>", lambda _: self.queue_headings(), add="+")
         widget.bind("<MouseWheel>", self.wheel, add="+")
         self.rows.append(widget)
         return widget
 
+    def draw_backdrop(self, event):
+        event.widget.delete("all")
+        rounded_box(event.widget, 0, 0, event.width, event.height, fill=TABLE_ROW)
+        self.queue_headings()
+
     def clear(self):
         for widget in self.rows:
             widget.destroy()
+        for row, backdrop in self.backdrops.items():
+            backdrop.destroy()
+            self.body.rowconfigure(row, minsize=0)
         self.rows.clear()
+        self.backdrops.clear()
         self.canvas.yview_moveto(0)
 
     def wheel(self, event):
-        self.canvas.yview_scroll(-int(event.delta / 120), "units")
+        self.canvas.yview_scroll(-round(event.delta / 120 * 92), "units")
         return "break"
 
 
@@ -99,7 +192,6 @@ class Row:
     name: str
     icon: object
     cells: tuple
-    badges: tuple = ()
 
 
 class RowList(ttk.Frame):
@@ -121,11 +213,7 @@ class RowList(ttk.Frame):
         self.price_regions = []
         self.offset = 0
         self.pending = False
-        self.drag_origin = 0
         self.canvas = tk.Canvas(self, background=SUNKEN, highlightthickness=0, takefocus=True)
-        self.track = tk.Canvas(self, background=SUNKEN, highlightthickness=0, width=13, takefocus=False)
-        self.canvas.pack(side="left", fill="both", expand=True)
-        self.track.pack(side="right", fill="y")
         family = font.nametofont("TkDefaultFont", root=parent).actual("family")
         self.body_font = font.Font(root=parent, family=family, size=10)
         self.price_font = font.Font(root=parent, family=family, size=10)
@@ -133,6 +221,9 @@ class RowList(ttk.Frame):
         self.small_font = font.Font(root=parent, family=family, size=9)
         self.row_height = max(46, self.body_font.metrics("linespace") * 2 + 9)
         self.header_height = self.body_font.metrics("linespace") + 16
+        self.track = TableScrollbar(self, self.scroll_to, top=self.header_height)
+        self.canvas.pack(side="left", fill="both", expand=True)
+        self.track.pack(side="right", fill="y")
         self.canvas.bind("<Configure>", self.refresh)
         self.canvas.bind("<Map>", self.refresh)
         self.canvas.bind("<Motion>", self.move)
@@ -148,8 +239,6 @@ class RowList(ttk.Frame):
         self.canvas.bind("<End>", lambda _: self.keyboard_select(len(self.rows) - 1))
         self.canvas.bind("<FocusIn>", self.refresh)
         self.canvas.bind("<FocusOut>", self.refresh)
-        self.track.bind("<Button-1>", self.grab_thumb)
-        self.track.bind("<B1-Motion>", self.drag_thumb)
         for widget in (self.canvas, self.track):
             widget.bind("<MouseWheel>", self.wheel)
 
@@ -233,25 +322,10 @@ class RowList(ttk.Frame):
             self.select(self.rows[max(0, min(len(self.rows) - 1, index))], reveal=True, notify=True)
         return "break"
 
-    def thumb(self):
-        space = self.viewport() - 3
-        total = len(self.rows) * self.row_height
-        size = min(space, max(19, round(space * self.viewport() / max(1, total))))
-        travel = space - size
-        position = self.header_height + round(travel * self.offset / max(1, self.max_offset()))
-        return position, size, travel
-
-    def grab_thumb(self, event):
-        y, size, _ = self.thumb()
-        self.drag_origin = event.y - y if y <= event.y <= y + size else size // 2
-        self.drag_thumb(event)
-
-    def drag_thumb(self, event):
-        _, _, travel = self.thumb()
-        if travel > 0:
-            fraction = (event.y - self.header_height - self.drag_origin) / travel
-            self.offset = round(self.max_offset() * max(0, min(1, fraction)))
-            self.refresh()
+    def scroll_to(self, fraction):
+        self.offset = round(len(self.rows) * self.row_height * fraction)
+        self.hover = None
+        self.refresh()
 
     def refresh(self, _event=None):
         if not self.pending:
@@ -273,7 +347,6 @@ class RowList(ttk.Frame):
         canvas.delete("all")
         self.badge_regions.clear()
         self.price_regions.clear()
-        self.track.delete("all")
         self.offset = max(0, min(self.offset, self.max_offset()))
         width = canvas.winfo_width()
         y = self.header_height - self.offset % self.row_height
@@ -286,22 +359,22 @@ class RowList(ttk.Frame):
             row = self.render(key)
             center = y + (self.row_height - 5) // 2
             active = key == self.selected
-            fill = SELECTED if active else "#49403a" if key == self.hover else "#353230"
+            fill = SELECTED if active else "#49403a" if key == self.hover else TABLE_ROW
             rounded_box(canvas, 1, y + 1, width - 2, y + self.row_height - 5, fill=fill)
             if row.icon:
                 canvas.create_image(24, center, image=row.icon)
             fore = GOLD if active else TEXT
-            badge_width = 25 * len(row.badges)
-            canvas.create_text(47, center, text=self.fit(row.name, name_limit - 56 - badge_width, self.body_font),
+            canvas.create_text(47, center, text=self.fit(row.name, name_limit - 56, self.body_font),
                                anchor="w", fill=fore, font=self.body_font)
-            for index, (caption, badge) in enumerate(reversed(row.badges)):
-                x = name_limit - 16 - 25 * index
-                canvas.create_image(x, center, image=badge)
-                self.badge_regions.append((x - 11, x + 11, center - 11, center + 11, caption, False))
             for value, edge, left in zip(row.cells, reversed(edges[:-1]), reversed(edges[1:])):
                 if isinstance(value, Amount):
                     self.draw_amount(value, edge, center)
                     self.price_regions.append((left, edge, y, y + self.row_height - 5, value.date, True))
+                elif isinstance(value, tuple):
+                    for index, (caption, badge) in enumerate(reversed(value)):
+                        x = edge - 11 - 25 * index
+                        canvas.create_image(x, center, image=badge)
+                        self.badge_regions.append((x - 11, x + 11, center - 11, center + 11, caption, False))
                 else:
                     canvas.create_text(edge, center, text=value, anchor="e", fill=MUTED, font=self.small_font)
             y += self.row_height
@@ -312,11 +385,8 @@ class RowList(ttk.Frame):
         for (label, _), edge in zip(self.columns, reversed(edges[:-1])):
             canvas.create_text(edge, self.header_height // 2, text=label, anchor="e", fill=MUTED, font=self.small_font)
         canvas.create_line(2, self.header_height - 1, width - 3, self.header_height - 1, fill=BORDER)
-        if self.max_offset():
-            top, size, _ = self.thumb()
-            self.track.create_rectangle(5, self.header_height, 11, self.track.winfo_height() - 3,
-                                        fill="#282422", outline="")
-            self.track.create_line(8, top + 3, 8, top + size - 3, fill="#96887e", width=5, capstyle="round")
+        total = max(1, len(self.rows) * self.row_height)
+        self.track.set(self.offset / total, min(1, (self.offset + self.viewport()) / total))
         self.draw_tooltip()
 
     def draw_tooltip(self):

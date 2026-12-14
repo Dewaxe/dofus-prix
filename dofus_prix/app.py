@@ -4,6 +4,7 @@ import sqlite3
 import sys
 import tkinter as tk
 from collections import Counter
+from math import ceil
 from pathlib import Path
 from queue import Empty, LifoQueue, Queue
 from threading import Thread
@@ -212,7 +213,7 @@ class App:
         self.refresh_button = GameButton(controls, "Actualiser", self.update_catalog)
         self.refresh_button.pack(side="right")
         self.catalog_list = RowList(
-            parent, (("Prix", 112), ("Prix du craft", 124), ("Dernière lecture", 116)),
+            parent, (("Recette", 58), ("Prix", 108), ("Prix du craft", 106), ("Dernière lecture", 103)),
             self.catalog_row, self.currency, open_item=self.open_catalog_item,
         )
         self.catalog_list.pack(fill="both", expand=True, padx=10)
@@ -364,7 +365,7 @@ class App:
         if not isinstance(row, int):
             name, item_id = row
             quote = self.get_prices(name, item_id).quote(1)
-            return Row(name, "", (self.to_amount(quote, lot_note(quote, 1)), Amount(),
+            return Row(name, "", ((), self.to_amount(quote, lot_note(quote, 1)), Amount(),
                                   relative_date(self.legacy_history[row])))
         item = self.catalog.items[row]
         name = item.name or f"Objet nº {item.id}"
@@ -381,13 +382,9 @@ class App:
         note = lot_note(price, output) or (f"×{output}" if output > 1 else "")
         return Row(
             name, self.icon(item),
-            (self.to_amount(price, note), self.to_amount(craft, empty=self.craft_empty(name, item)),
+            (badges, self.to_amount(price, note), self.to_amount(craft),
              relative_date(seen) if seen else UNKNOWN),
-            badges,
         )
-
-    def craft_empty(self, name, item):
-        return "Incomplet" if self.recipe_for(name, item.id if item else None, item) else UNKNOWN
 
     def item_costs(self, name, item_id, item):
         identifier = Store.item_key(name, item_id)
@@ -399,8 +396,8 @@ class App:
         return self.catalog_costs[identifier]
 
     @staticmethod
-    def to_amount(quote, note="", empty=UNKNOWN):
-        return Amount(quote.value, note, empty, quote.market, quote.date)
+    def to_amount(quote, note=""):
+        return Amount(quote.value, note, market=quote.market, date=quote.date)
 
     def open_catalog_item(self, row):
         if isinstance(row, int):
@@ -464,7 +461,7 @@ class App:
         recipe = self.recipe_for(name, item_id, item)
         parts = recipe[1] if recipe else ()
         output, price, full = self.item_costs(name, item_id, item)
-        self.show_quote(self.item_market, price, "Item", prefix="Prix ")
+        self.show_quote(self.item_market, price, "Item", prefix="Prix : ")
         self.item_lot.set(lot_note(price, output) or (f"Pour {output} objets" if output > 1 else ""))
         self.ingredient_parts = parts
         self.update_ingredient_table(self.table, parts, self.select_ingredient)
@@ -522,37 +519,42 @@ class App:
             table.entries = []
             for row, (name, item_id, count) in enumerate(parts):
                 identifier = Store.item_key(name, item_id)
-                icon = table.add(ttk.Label(table.body, style="Surface.TLabel"), row, 0)
-                title = table.add(ttk.Label(table.body, text=name, style="Surface.TLabel", wraplength=220), row, 1)
+                icon = table.add(ttk.Label(table.body, style="TableRow.TLabel"), row, 0)
+                title = table.add(ttk.Label(table.body, text=name, style="TableRow.TLabel", wraplength=200), row, 1)
                 title.configure(cursor="hand2")
                 for widget in (icon, title):
                     widget.bind("<Button-1>", lambda _, part=(name, item_id): select_part(part))
-                table.add(ttk.Label(table.body, text=format_amount(count), style="Small.TLabel"), row, 2, "e")
+                table.add(ttk.Label(table.body, text=format_amount(count), style="TableSmall.TLabel"), row, 2, "e")
                 owned = tk.StringVar(table, str(self.stock.get(identifier, 0)))
                 check = tk.BooleanVar(table)
                 field = ttk.Entry(
                     table.body, width=8, textvariable=owned, validate="key", validatecommand=table.validate_quantity,
                 )
-                table.add(field, row, 3)
+                table.add(field, row, 3, "")
                 checkbox = ttk.Checkbutton(
-                    table.body, variable=check, style="Surface.TCheckbutton",
+                    table.body, variable=check, style="TableRow.TCheckbutton",
                     command=lambda value=owned, checked=check, count=count: value.set(str(count if checked.get() else 0)),
                 )
-                table.add(checkbox, row, 4)
-                prices = ttk.Frame(table.body, style="Surface.TFrame")
+                table.add(checkbox, row, 4, "")
+                prices = ttk.Frame(table.body, style="TableRow.TFrame")
                 table.add(prices, row, 5, "e")
                 price = MoneyLabel(prices, self.currency)
                 price.pack(anchor="e")
-                note = ttk.Label(prices, style="Small.TLabel")
-                note_hint = ReadingHint(note)
-                note.pack(anchor="e")
-                for widget in (price, note):
+                note = ttk.Frame(prices, style="TableRow.TFrame")
+                unit_price = MoneyLabel(note, self.currency, style="TableSmall.TLabel")
+                unit_price.pack(side="left")
+                suffix = ttk.Label(note, text="moyen", style="TableSmall.TLabel", padding=(3, 0, 0, 0))
+                suffix.pack(side="left")
+                note_hint = ReadingHint(suffix)
+                for widget in (price, unit_price, suffix):
                     widget.bind("<MouseWheel>", table.wheel)
                 trace = owned.trace_add("write", lambda *_args, identifier=identifier, value=owned:
                                         self.update_stock(identifier, int(value.get() or "0")))
                 field.bind("<Destroy>", lambda _, value=owned, trace=trace: value.trace_remove("write", trace))
-                table.entries.append((icon, owned, check, field, checkbox, price, note, note_hint))
-        for (name, item_id, count), (icon, owned, check, field, checkbox, price, note, note_hint) in zip(parts, table.entries):
+                table.entries.append((icon, owned, check, field, checkbox, price, note, unit_price, note_hint))
+        for part, widgets in zip(parts, table.entries):
+            name, item_id, count = part
+            icon, owned, check, field, checkbox, price, note, unit_price, note_hint = widgets
             icon.configure(image=self.icon(self.resolve_item(name, item_id)))
             quantity = self.stock.get(Store.item_key(name, item_id), 0)
             if int(owned.get() or "0") != quantity or (not owned.get() and table.focus_get() != field):
@@ -565,10 +567,14 @@ class App:
             quote = prices.quote(max(0, count - quantity))
             self.show_quote(price, quote, "Row")
             unit, date = prices.unit_offer()
-            note.configure(text=f"{format_amount(unit)} k moyen" if unit is not None else "")
-            if note_hint.date != date:
-                note_hint.hide()
-            note_hint.date = date
+            if unit is None or ceil(unit) == quote.value:
+                note.pack_forget()
+            else:
+                unit_price.show(ceil(unit), date=date)
+                if note_hint.date != date:
+                    note_hint.hide()
+                note_hint.date = date
+                note.pack(anchor="e")
 
     def update_stock(self, identifier, owned):
         if self.stock.get(identifier, 0) == owned:
@@ -649,19 +655,19 @@ class App:
             table = self.favorite_list
             for row, item_id in enumerate(entries):
                 name, _ = self.favorites[item_id]
-                icon = table.add(ttk.Label(table.body, style="Surface.TLabel"), row, 0)
-                title = table.add(ttk.Label(table.body, style="Surface.TLabel", wraplength=170, cursor="hand2"), row, 1)
+                icon = table.add(ttk.Label(table.body, style="TableRow.TLabel"), row, 0)
+                title = table.add(ttk.Label(table.body, style="TableRow.TLabel", wraplength=165, cursor="hand2"), row, 1)
                 title.bind("<Button-1>", lambda _, name=name, item_id=item_id: self.open_item(name, item_id))
                 price = table.add(MoneyLabel(table.body, self.currency), row, 2, "e")
                 craft = table.add(MoneyLabel(table.body, self.currency), row, 3, "e")
-                seen = table.add(ttk.Label(table.body, style="Small.TLabel"), row, 4)
+                seen = table.add(ttk.Label(table.body, style="TableSmall.TLabel"), row, 4, "")
                 excluded = tk.BooleanVar(table)
                 checkbox = ttk.Checkbutton(
-                    table.body, variable=excluded, style="Surface.TCheckbutton",
+                    table.body, variable=excluded, style="TableRow.TCheckbutton",
                     command=lambda item_id=item_id, name=name, value=excluded:
                     self.set_favorite(item_id, name, value.get()),
                 )
-                table.add(checkbox, row, 5)
+                table.add(checkbox, row, 5, "")
                 self.favorite_rows[item_id] = (icon, title, price, craft, seen, excluded)
         hdv_prices, craft_prices = [], []
         counts = Counter()
@@ -677,7 +683,9 @@ class App:
             excluded.set(skip)
             self.show_quote(price, item_price, "Row")
             self.show_quote(craft, full, "Row", empty="Incomplet" if recipe is not False else "Sans recette")
-            seen.configure(text=relative_date(self.seen.get(item_id)))
+            reading_ids = [item_id, *(part_id for _, part_id, _ in recipe[1])] if recipe else [item_id]
+            seen.reading_date = min((self.seen[part_id] for part_id in reading_ids if part_id in self.seen), default=None)
+            seen.configure(text=relative_date(seen.reading_date))
             hdv_prices.append(item_price)
             if recipe is not False:
                 craft_prices.append(full)
@@ -712,8 +720,8 @@ class App:
 
     def refresh_relative_dates(self):
         self.catalog_list.refresh()
-        for item_id, (_, _, _, _, seen, _) in self.favorite_rows.items():
-            seen.configure(text=relative_date(self.seen.get(item_id)))
+        for _, _, _, _, seen, _ in self.favorite_rows.values():
+            seen.configure(text=relative_date(seen.reading_date))
         for frame in (self.detail_offers, self.favorite_detail_offers):
             for label in frame.winfo_children():
                 if getattr(label, "reading_date", None):
