@@ -215,7 +215,7 @@ def tab_strip(master, width, height, slots):
     broad_decay = [exp(-(line - 1 - y) / 11) for y in range(line)]
     narrow_decay = [exp(-(line - 1 - y) / 4) for y in range(line)]
     for state, left, right in slots:
-        start, stop = round(left) + 10, round(right) - 10
+        start, stop = round(left), round(right) - 1
         center = (start + stop - 1) / 2
         if state in TAB_GLOWS:
             broad, narrow, tint = TAB_GLOWS[state]
@@ -281,7 +281,6 @@ class Tabs(tk.Canvas):
         if hover == self.hover:
             return
         self.hover = hover
-        self.configure(cursor="hand2" if self.hover else "")
         self.draw()
 
     def leave(self, _event):
@@ -302,12 +301,14 @@ class Tabs(tk.Canvas):
         width, height = self.winfo_width(), self.winfo_height()
         if width < 5 or height < 5:
             return
-        key = width, height, self.active, self.hover
+        hover = self.hover if self.hover != self.active else None
+        key = width, height, self.active, hover
         if key == self.surface_key:
             return
+        self.configure(cursor="hand2" if hover else "")
         slots = []
         for label, left, right in self.slots():
-            state = "hover" if label == self.hover else "active" if label == self.active else "inactive"
+            state = "active" if label == self.active else "hover" if label == hover else "inactive"
             slots.append((state, left, right))
         self.strip = tab_strip(self, width, height, slots)
         self.surface_key = key
