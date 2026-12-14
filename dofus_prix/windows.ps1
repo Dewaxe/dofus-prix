@@ -249,6 +249,7 @@ function Read-Region($Image, $Left, $Top, $Right, $Bottom) {
 function Read-Scene($Image) {
     $result = Read-Frame $Image
     $words = @(foreach ($line in $result.lines) { foreach ($word in $line) { ,$word } })
+    $marketHeadings = [System.Collections.Generic.List[object]]::new()
     $markets = [System.Collections.Generic.List[object]]::new()
     $result.views = @(
         foreach ($price in $words) {
@@ -262,23 +263,9 @@ function Read-Scene($Image) {
                 $_[0] -ieq 'Acheter' -and $_[2] -gt $price[2] -and
                 $_[1] -gt $price[1] -and $_[1] -lt ($price[1] + 11 * $height)
             })
+            if ($null -eq $lot) { continue }
+            $marketHeadings.Add($lot)
             $last = $buttons | Sort-Object -Property { $_[2] } -Descending | Select-Object -First 1
-            if ($null -eq $lot) {
-                # Retry a likely panel when OCR read its prices and buttons but missed "Lot".
-                if ($null -eq $last) { continue }
-                $average = $words | Where-Object {
-                    $_[0] -ieq 'Prix' -and
-                    $_[1] -gt ($price[1] - 34 * $height) -and $_[1] -lt ($price[1] - 7 * $height) -and
-                    $_[2] -gt ($price[2] - 11 * $height) -and $_[2] -lt ($price[2] - 3 * $height)
-                } | Select-Object -First 1
-                if ($null -eq $average) { continue }
-                $left = [Math]::Max(0, $average[1] - 8 * $height)
-                $top = [Math]::Max(0, $price[2] - 19 * $height)
-                $right = [Math]::Min($Image.Width, $price[1] + 19 * $height)
-                $bottom = [Math]::Min($Image.Height, [Math]::Max($price[2] + 19 * $height, $last[2] + 3 * $height))
-                Read-Region $Image $left $top $right $bottom
-                continue
-            }
             $height = $lot[4]
             $left = [Math]::Max(0, $lot[1] - 8 * $height)
             $top = [Math]::Max(0, $lot[2] - 19 * $height)
@@ -296,6 +283,35 @@ function Read-Scene($Image) {
             if ($null -ne $table) {
                 $markets.Add(@{ lot = @($lot[1], $lot[2]); lines = $table.lines })
             }
+        }
+
+        # A small HDV panel can lose both column titles in the full-window OCR.
+        # Locate it from the average label and a purchase button below and to the right.
+        foreach ($label in $words) {
+            if ($label[0] -ine 'Prix') { continue }
+            $height = $label[4]
+            $mean = $words | Where-Object {
+                $_[0] -imatch '^moyen:?$' -and [Math]::Abs($_[2] - $label[2]) -le $height -and
+                $_[1] -ge ($label[1] + $label[3] - 1) -and $_[1] -lt ($label[1] + 5 * $height)
+            } | Select-Object -First 1
+            if ($null -eq $mean) { continue }
+            $heading = $marketHeadings | Where-Object {
+                [Math]::Abs($_[1] - $label[1]) -lt 4 * $height -and
+                $_[2] -gt ($label[2] + 3 * $height) -and $_[2] -lt ($label[2] + 11 * $height)
+            } | Select-Object -First 1
+            if ($null -ne $heading) { continue }
+            $buttons = @($words | Where-Object {
+                $_[0] -imatch 'achet[e]?' -and $_[1] -gt ($label[1] + 14 * $height) -and
+                $_[1] -lt ($label[1] + 31 * $height) -and $_[2] -gt ($label[2] + 6 * $height) -and
+                $_[2] -lt ($label[2] + 27 * $height)
+            })
+            if (!$buttons.Count) { continue }
+            $last = $buttons | Sort-Object -Property { $_[2] } -Descending | Select-Object -First 1
+            $left = [Math]::Max(0, $label[1] - 9 * $height)
+            $top = [Math]::Max(0, $label[2] - 10 * $height)
+            $right = [Math]::Min($Image.Width, $last[1] + $last[3] + 4 * $height)
+            $bottom = [Math]::Min($Image.Height, [Math]::Max($label[2] + 21 * $height, $last[2] + 5 * $height))
+            Read-Region $Image $left $top $right $bottom
         }
     )
     $result.markets = $markets.ToArray()

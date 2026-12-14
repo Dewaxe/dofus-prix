@@ -3,7 +3,7 @@ import os
 import sqlite3
 import sys
 import tkinter as tk
-from collections import Counter
+from collections import Counter, deque
 from pathlib import Path
 from queue import Empty, LifoQueue, Queue
 from threading import Thread
@@ -18,7 +18,7 @@ from .model import (
     LOTS, UNKNOWN, Prices, Quote, Recipe, ServerHasPrices, Store, clean_name, format_amount, key, relative_date,
     total_quote,
 )
-from .scan import scan_frame
+from .scan import combine_readings, reading_parts, scan_frame
 from .theme import BORDER, RAISED, SURFACE, WINE, WINE_EDGE, configure_theme, dark_caption, dialog_shell, show_dialog
 from .widgets import Amount, MoneyLabel, Row, RowList, ScrollTable
 from .windows import game_windows, watch
@@ -38,7 +38,7 @@ class App:
         self.catalog = None
         self.reader = None
         self.starting = False
-        self.previous_frame = set()
+        self.previous_frames = deque(maxlen=2)
         self.confirmed_frame = set()
         self.market_session = {}
         self.icon_images = {}
@@ -1009,7 +1009,7 @@ class App:
         self.capture_button.set_label("Arrêter la lecture", primary=False)
         self.capture_button.set_enabled(True)
         self.status.set("Lecture en cours · affichez une infobulle, une recette ou une offre en HDV.")
-        self.previous_frame.clear()
+        self.previous_frames.clear()
         self.confirmed_frame.clear()
         self.market_session.clear()
         frames = Queue()
@@ -1045,36 +1045,40 @@ class App:
 
     def handle_frame(self, frame, server):
         if "unavailable" in frame:
-            self.previous_frame.clear()
+            self.previous_frames.clear()
             self.confirmed_frame.clear()
             self.market_session.clear()
             self.status.set(frame["unavailable"])
             return
         readings, uncertain = scan_frame(frame, self.catalog)
-        current = set(readings)
-        stable = current & self.previous_frame
+        parts = [part for reading in readings for part in reading_parts(reading)]
+        current = set(parts)
+        previous = set().union(*self.previous_frames)
+        stable = current & previous
         newly_stable = stable - self.confirmed_frame
-        recent = current | self.previous_frame
-        # A brief missed frame should not create repeated history entries while hovering.
+        recent = current | previous
+        # A brief missed OCR result can occur between two matching samples.
         self.confirmed_frame &= recent
         self.confirmed_frame |= stable
-        self.previous_frame = current
+        self.previous_frames.append(current)
         visible_markets = {entry.item.id for entry in recent if entry.offers}
         self.market_session = {
             identifier: offers for identifier, offers in self.market_session.items() if identifier in visible_markets
         }
         if uncertain:
             self.status.set("Identification incertaine · " + ", ".join(uncertain))
+        elif frame.get("views") and not any(entry.offers for entry in self.confirmed_frame & current):
+            self.status.set("HDV · en attente d’un lot et d’un prix concordants.")
         elif stable:
-            names = list(dict.fromkeys(entry.item.name for entry in readings if entry in stable))
+            names = list(dict.fromkeys(entry.item.name for entry in parts if entry in stable))
             self.status.set("Lecture en cours · " + ", ".join(names))
         else:
             self.status.set("Lecture en cours · affichez une infobulle, une recette ou une offre en HDV.")
         if not newly_stable:
             return
 
-        latest = [entry for entry in readings if entry in newly_stable]
-        recipe = next((entry.item for entry in readings if entry.recipe and entry in stable), None)
+        latest = combine_readings(entry for entry in parts if entry in newly_stable)
+        recipe = next((entry.item for entry in parts if entry.recipe and entry in stable), None)
         target = recipe or self.resolve_item(self.name or "", self.item_id)
         highlight = None
         for entry in latest:

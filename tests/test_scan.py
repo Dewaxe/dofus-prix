@@ -1,6 +1,11 @@
 import unittest
+from collections import deque
+from pathlib import Path
+from unittest.mock import Mock
 
+from dofus_prix.app import App
 from dofus_prix.catalog import Catalog, build_catalog
+from dofus_prix.model import Store
 from dofus_prix.scan import Reading, scan_frame
 
 
@@ -64,6 +69,49 @@ class ScanTest(unittest.TestCase):
         readings, uncertain = scan_frame(frame, self.catalog)
         self.assertEqual(readings, (Reading(self.catalog.items[1], 125_000, ((1, 5900), (10, 50_000))),))
         self.assertFalse(uncertain)
+
+    def test_reads_market_without_lot_heading_only_with_visible_quantity_and_button(self):
+        frame = equipment_frame()
+        frame["lines"] = frame["lines"][:3] + [
+            line(216, ("Prix", 307)),
+            line(254, ("1", 99), ("494", 266), ("996", 300), ("Acheter", 360)),
+            line(300, ("10", 99), ("420", 266), ("996", 300)),
+            line(346, ("410", 266), ("996", 300), ("Acheter", 360)),
+            line(392, ("100", 99), ("401", 266), ("Acheter", 360)),
+        ]
+        readings, uncertain = scan_frame(frame, self.catalog)
+        self.assertEqual(readings, (Reading(self.catalog.items[1], 125_000, ((1, 494_996),)),))
+        self.assertFalse(uncertain)
+
+    def test_reads_market_without_the_average_label(self):
+        frame = equipment_frame()
+        del frame["lines"][2]
+        readings, uncertain = scan_frame(frame, self.catalog)
+        self.assertEqual(readings, (Reading(self.catalog.items[1], offers=((1, 5900), (10, 50_000))),))
+        self.assertFalse(uncertain)
+
+    def test_app_saves_confirmed_lot_despite_a_missed_frame_and_unstable_average(self):
+        app = App.__new__(App)
+        app.catalog = self.catalog
+        app.store = Store(Path(":memory:"))
+        self.addCleanup(app.store.db.close)
+        app.previous_frames, app.confirmed_frame, app.market_session = deque(maxlen=2), set(), {}
+        app.name = app.item_id = None
+        app.resolve_item = Mock(return_value=None)
+        app.status, app.refresh_readings, app.display = Mock(), Mock(), Mock()
+        server = "Test"
+        item = self.catalog.items[1]
+        first = equipment_frame()
+        first["lines"].pop()
+        app.handle_frame(first, server)
+        self.assertIsNone(app.store.prices(server, item.name, item.id).offers)
+        app.handle_frame({"lines": []}, server)
+        last = equipment_frame()
+        last["lines"][2] = line(110, ("Prix", 100), ("moyen", 136), ("120", 195), ("000", 223))
+        app.handle_frame(last, server)
+        prices = app.store.prices(server, item.name, item.id)
+        self.assertEqual({size: price for size, (price, _) in prices.offers.items()}, {1: 5900})
+        self.assertIsNone(prices.average)
 
     def test_reads_price_without_buy_button_and_records_unavailable_lots(self):
         frame = equipment_frame()

@@ -1,6 +1,6 @@
 # Dofus Prix
 
-Dofus Prix 0.07.03 est une application Windows pour comparer le prix d’achat d’un objet dans Dofus 3 avec le coût de sa fabrication.
+Dofus Prix 0.07.04 est une application Windows pour comparer le prix d’achat d’un objet dans Dofus 3 avec le coût de sa fabrication.
 
 ## Comparer les coûts
 
@@ -35,7 +35,7 @@ Au lancement, la fenêtre retrouve la position et les dimensions enregistrées �
 
 Le tutoriel reste disponible dans les paramètres. Ce panneau permet aussi de sélectionner, d'ajouter ou de supprimer un serveur. Lorsqu'il contient des prix, des favoris ou du stock, sa suppression demande une confirmation.
 
-Les prix moyens et les offres peuvent être relevés lors de lectures distinctes. Lors d'une consultation en HDV, Dofus Prix retient le prix le plus bas lu pour chaque taille de lot disponible. Une ligne **Aucune offre** remplace le prix précédent du lot correspondant lorsqu'elle est lue. Cliquez sur le nom d'un ingrédient pour consulter ses lots et leurs dates de lecture. Les valeurs inconnues s'affichent sous la forme `- - -`.
+Le prix moyen et chaque offre sont confirmés indépendamment, lorsque deux des trois dernières captures concordent. Lors d'une consultation en HDV, Dofus Prix retient le prix le plus bas lu pour chaque taille de lot disponible. Si le panneau est détecté mais qu'une offre reste illisible, la barre d'état indique que le relevé est en attente. Une ligne **Aucune offre** remplace le prix précédent du lot correspondant lorsqu'elle est lue. Cliquez sur le nom d'un ingrédient pour consulter ses lots et leurs dates de lecture. Les valeurs inconnues s'affichent sous la forme `- - -`.
 
 L’application conserve l’historique dans `%LOCALAPPDATA%\Dofus Prix\historique.sqlite3`, le catalogue dans `catalogue.json` et les icônes dans le dossier `icones` du même emplacement. Les captures restent en mémoire pendant l’analyse.
 

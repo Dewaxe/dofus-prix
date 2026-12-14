@@ -126,7 +126,7 @@ def market_headers(words):
                 yield lot, price
 
 
-def market_offers(words, lot, price_heading):
+def market_offers(words, lot, price_heading, *, require_button=False):
     offers = {}
     candidates = []
     split = lot.x + 6 * lot.height
@@ -142,6 +142,10 @@ def market_offers(words, lot, price_heading):
         cells = band(words, anchor, split, price_heading.x + 19 * lot.height)
         if not cells:
             continue
+        if require_button and not any(
+            normalize(word.text) == "acheter" and word.x > price_heading.right for word in cells
+        ):
+            continue
         if re.search(r"\baucune offre\b", normalize(" ".join(word.text for word in cells))):
             offers.setdefault(size, None)
             continue
@@ -154,7 +158,8 @@ def market_offers(words, lot, price_heading):
             digits.append(word)
             if word.text[-1] in "Kk*¥₭€":
                 break
-        if not digits or digits[-1].right < price_heading.x - 3 * lot.height:
+        edge_tolerance = lot.height if require_button else 3 * lot.height
+        if not digits or digits[-1].right < price_heading.x - edge_tolerance:
             continue
         price = amount(digits)
         if price is not None:
@@ -188,12 +193,13 @@ def parse_view(view, catalog):
     words = [word for line in lines for word in line]
     headers = list(find_headers(lines, catalog))
     results = [Reading(header.item, recipe=True) for header in headers if header.recipe and header.item]
-    uncertain = {header.name for header in headers if header.recipe and not header.item}
+    uncertain = {header for header in headers if header.recipe and not header.item}
     markets = list(market_headers(words))
     tables = {
         tuple(table["lot"]): [Word(*part) for line in table["lines"] for part in line]
         for table in view.get("markets", ())
     }
+    matched_markets = {}
     for label, end in mean_labels(words):
         markets_below = [
             market for market in markets
@@ -209,37 +215,95 @@ def parse_view(view, catalog):
         if not candidates:
             continue
         header = min(candidates, key=lambda candidate: label.y - candidate.level.y)
+        if markets_below:
+            matched_markets[markets_below[0]] = header
         if not header.item:
-            uncertain.add(header.name)
+            uncertain.add(header)
             continue
         average = amount(band(words, label, end.right - 1, end.right + 11 * label.height))
-        offers = ()
-        if markets_below:
-            lot, price_heading = markets_below[0]
-            offers = market_offers(words, lot, price_heading)
-            table = tables.get((lot.x, lot.y))
-            if table:
-                offers = merge_offers(offers, market_offers(table, lot, price_heading))
+        offers = () if markets_below else recover_market(words, label, header)
         results.append(Reading(header.item, average, offers))
-    return results, uncertain
+    for lot, price_heading in markets:
+        header = matched_markets.get((lot, price_heading))
+        if header is None:
+            candidates = [
+                candidate for candidate in headers if not candidate.recipe
+                and -lot.height < candidate.level.x - lot.x < 5 * lot.height
+                and 6 * lot.height < lot.y - candidate.level.y < 15 * lot.height
+            ]
+            if len(candidates) != 1:
+                continue
+            header = candidates[0]
+        if not header.item:
+            uncertain.add(header)
+            continue
+        offers = market_offers(words, lot, price_heading)
+        table = tables.get((lot.x, lot.y))
+        if table:
+            offers = merge_offers(offers, market_offers(table, lot, price_heading))
+        if offers:
+            results.append(Reading(header.item, offers=offers))
+    identified = [header for header in headers if header.item]
+    return results, uncertain, identified
+
+
+def recover_market(words, label, header):
+    height = label.height
+    if abs(header.level.x - label.x) > height:
+        return ()
+    headings = [
+        word for word in words if normalize(word.text) == "prix"
+        and label.x + 12 * height < word.x < label.x + 24 * height
+        and label.y + 4 * height < word.y < label.y + 10 * height
+    ]
+    if len(headings) != 1:
+        return ()
+    price = headings[0]
+    # Infer the position of the unobstructed quantity column from the panel.
+    # A row still needs a visible quantity, price and purchase button.
+    lot = Word("", label.x - 2 * height, price.y, 0, height)
+    return market_offers(words, lot, price, require_button=True)
 
 
 def scan_frame(frame, catalog):
-    readings, uncertain = parse_view(frame, catalog)
-    ordered = {(entry.item.id, entry.recipe): entry for entry in readings}
-    for view in frame.get("views", ()):
-        enhanced, extra_uncertain = parse_view(view, catalog)
+    readings = []
+    uncertain = set()
+    identified = []
+    for view in (frame, *frame.get("views", ())):
+        entries, extra_uncertain, extra_identified = parse_view(view, catalog)
+        readings.extend(entries)
         uncertain.update(extra_uncertain)
-        for entry in enhanced:
-            index = entry.item.id, entry.recipe
-            previous = ordered.get(index)
-            if previous and not entry.recipe:
-                average = entry.average if entry.average is not None else previous.average
-                entry = Reading(entry.item, average, merge_offers(previous.offers, entry.offers))
-            ordered[index] = entry
-    for result in ordered.values():
-        uncertain.discard(result.item.name)
-    return tuple(ordered.values()), tuple(sorted(uncertain))
+        identified.extend(extra_identified)
+    names = {
+        header.name for header in uncertain
+        if not any(
+            header.recipe == other.recipe
+            and abs(header.level.x - other.level.x) <= .5 * header.level.height
+            and abs(header.level.y - other.level.y) <= .5 * header.level.height
+            for other in identified
+        )
+    }
+    return combine_readings(readings), tuple(sorted(names))
+
+
+def combine_readings(readings):
+    ordered = {}
+    for entry in readings:
+        index = entry.item.id, entry.recipe
+        previous = ordered.get(index)
+        if previous and not entry.recipe:
+            average = entry.average if entry.average is not None else previous.average
+            entry = Reading(entry.item, average, merge_offers(previous.offers, entry.offers))
+        ordered[index] = entry
+    return tuple(ordered.values())
+
+
+def reading_parts(reading):
+    yield Reading(reading.item, recipe=reading.recipe)
+    if reading.average is not None:
+        yield Reading(reading.item, average=reading.average)
+    for offer in reading.offers:
+        yield Reading(reading.item, offers=(offer,))
 
 
 def merge_offers(original, enhanced):
