@@ -32,7 +32,7 @@ class GameButton(tk.Canvas):
     def __init__(self, parent, text, command, *, primary=False, image=None, background=SURFACE,
                  width=None, flat=False, icon_offset=0):
         if width is None:
-            width = (image.width() + 13 if image else 32) if flat else 192
+            width = image.width() + 13 if image else 32
         super().__init__(parent, width=width, height=35 if flat else 32, background=background,
                          borderwidth=0, highlightthickness=0, takefocus=True)
         self.command = command
@@ -61,6 +61,9 @@ class GameButton(tk.Canvas):
         if primary is not None:
             self.primary = primary
         self.label_width = tracked_width(self.font, self.text, 0)
+        if not self.flat:
+            icon_width = self.image.width() + (7 if self.text else 0) if self.image else 0
+            self.configure(width=self.label_width + icon_width + 44)
         self.draw()
 
     def set_enabled(self, enabled):
