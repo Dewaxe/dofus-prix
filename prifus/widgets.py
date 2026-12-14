@@ -8,10 +8,12 @@ from .theme import BORDER, DIM, GOLD, MUTED, SELECTED, SUNKEN, TABLE_ROW, TEXT
 
 
 class ReadingHint:
-    def __init__(self, widget, caption=""):
+    def __init__(self, widget, caption="", *, show_date=True):
         self.date = None
         self.popup = None
         self.caption = caption
+        self.text = None
+        self.show_date = show_date
         widget.bind("<Enter>", self.show)
         widget.bind("<Leave>", self.hide)
         widget.bind("<Unmap>", self.hide)
@@ -19,12 +21,14 @@ class ReadingHint:
 
     def show(self, event):
         self.hide()
+        if not self.text and not self.show_date:
+            return
         widget = event.widget
         self.popup = tk.Toplevel(widget)
         self.popup.overrideredirect(True)
         self.popup.geometry(f"+{widget.winfo_rootx()}+{widget.winfo_rooty() + widget.winfo_height() + 4}")
         date = relative_date(self.date)
-        text = f"{self.caption}, {date[0].lower()}{date[1:]}" if self.caption else date
+        text = self.text or (f"{self.caption}, {date[0].lower()}{date[1:]}" if self.caption else date)
         tk.Label(self.popup, text=text, background="#000000",
                  foreground="#ffffff", padx=8, pady=4).pack()
 
@@ -139,6 +143,7 @@ class ScrollTable(ttk.Frame):
         self.rows = []
         self.backdrops = {}
         self.heading_job = None
+        self.heading_geometry = None
         for widget in (self.canvas, self.track, self.header):
             widget.bind("<MouseWheel>", self.wheel)
 
@@ -156,9 +161,16 @@ class ScrollTable(ttk.Frame):
 
     def draw_headings(self):
         self.heading_job = None
+        columns = tuple(self.body.grid_bbox(column, 0)[:3:2] for column in range(len(self.headings)))
+        self.paint_headings(columns)
+
+    def paint_headings(self, columns):
+        geometry = columns, self.header.winfo_width()
+        if self.heading_geometry == geometry:
+            return
+        self.heading_geometry = geometry
         self.header.delete("all")
-        for column, heading in enumerate(self.headings):
-            x, _, width, _ = self.body.grid_bbox(column, 0)
+        for column, (heading, (x, width)) in enumerate(zip(self.headings, columns)):
             align = "w" if column < 2 else "e" if heading in {"Requis", "Prix", "Prix du craft"} else "center"
             edge = x + 7 if align == "w" else x + width - 7 if align == "e" else x + width / 2
             self.header.create_text(edge, self.header_height // 2, text=heading, anchor=align,
@@ -182,6 +194,10 @@ class ScrollTable(ttk.Frame):
         return widget
 
     def draw_backdrop(self, event):
+        size = event.width, event.height
+        if getattr(event.widget, "drawn_size", None) == size:
+            return
+        event.widget.drawn_size = size
         event.widget.delete("all")
         rounded_box(event.widget, 0, 0, event.width, event.height, fill=TABLE_ROW)
         self.queue_headings()
@@ -199,6 +215,183 @@ class ScrollTable(ttk.Frame):
     def wheel(self, event):
         self.canvas.yview_scroll(-round(event.delta / 120 * 92), "units")
         return "break"
+
+
+@dataclass(frozen=True)
+class TableSlot:
+    controls: object
+    window: int
+    frame: ttk.Frame
+    cells: list
+
+
+class ViewportTable(ScrollTable):
+    """Reuse the controls inside the viewport as the canvas scrolls."""
+
+    def __init__(self, parent, headings, make_row, render_row):
+        super().__init__(parent, headings)
+        self.canvas.delete(self.content)
+        self.body.destroy()
+        self.make_row = make_row
+        self.render_row = render_row
+        self.data = ()
+        self.slots = []
+        self.indices = {}
+        self.draw_job = None
+        self.dirty = True
+        self.title_font = font.nametofont("TkDefaultFont", root=parent)
+        self.row_height = max(54, 2 * self.title_font.metrics("linespace") + 22)
+        self.column_widths = [max(42, self.text_font.measure(heading) + 18) for heading in headings]
+        self.applied_widths = None
+        self.track.move = self.scroll_to
+        self.canvas.bind("<Map>", self.refresh)
+
+    def set_rows(self, rows, *, reset=False):
+        if len(rows) != len(self.data):
+            self.canvas.configure(scrollregion=(0, 0, 1, len(rows) * self.row_height))
+        self.data = rows
+        if reset:
+            self.canvas.yview_moveto(0)
+        self.refresh()
+
+    def resize(self, _event):
+        self.refresh()
+
+    def scroll_to(self, fraction):
+        self.canvas.yview_moveto(fraction)
+        self.queue_draw()
+
+    def wheel(self, event):
+        result = super().wheel(event)
+        self.queue_draw()
+        return result
+
+    def refresh(self, _event=None):
+        self.dirty = True
+        self.queue_draw()
+
+    def queue_draw(self):
+        if self.draw_job is None:
+            self.draw_job = self.after_idle(self.draw)
+
+    def add(self, widget, _row, column, sticky="w"):
+        widget.grid(row=0, column=column, sticky=sticky, padx=7, pady=(5, 8))
+        widget.bind("<MouseWheel>", self.wheel, add="+")
+        self.rows.append(widget)
+        return widget
+
+    def add_slot(self):
+        self.body = ttk.Frame(self.canvas, style="Inset.TFrame")
+        backdrop = tk.Canvas(self.body, background=SUNKEN, highlightthickness=0, width=1, height=1)
+        backdrop.grid(row=0, column=0, columnspan=len(self.headings), sticky="nsew", padx=(1, 2), pady=(1, 4))
+        backdrop.bind("<Configure>", self.draw_backdrop)
+        for widget in (self.body, backdrop):
+            widget.bind("<MouseWheel>", self.wheel)
+        self.body.rowconfigure(0, weight=1)
+        start = len(self.rows)
+        controls = self.make_row(self, 0)
+        window = self.canvas.create_window(0, 0, window=self.body, anchor="nw", height=self.row_height, state="hidden")
+        self.slots.append(TableSlot(controls, window, self.body, self.rows[start:]))
+
+    def widths(self):
+        widths = self.column_widths.copy()
+        widths[1] = max(widths[1], self.canvas.winfo_width() - sum(widths) + widths[1])
+        return widths
+
+    def draw_headings(self):
+        self.heading_job = None
+        columns = []
+        edge = 0
+        for width in self.widths():
+            columns.append((edge, width))
+            edge += width
+        self.paint_headings(tuple(columns))
+
+    def draw(self):
+        self.draw_job = None
+        if not self.canvas.winfo_ismapped():
+            return
+        top = max(0, int(self.canvas.canvasy(0)))
+        height = self.row_height
+        first = top // height
+        viewport = self.canvas.winfo_height()
+        last = min(len(self.data), (top + viewport + height - 1) // height)
+        needed = min(len(self.data), (viewport + height - 1) // height + 1)
+        old_size = len(self.slots)
+        for _ in range(old_size, needed):
+            self.add_slot()
+        size = len(self.slots)
+        visible = {index % size: index for index in range(first, last)}
+        focus = self.focus_get()
+        for position in self.indices.keys() - visible.keys():
+            slot = self.slots[position]
+            if focus in slot.cells:
+                self.canvas.focus_set()
+            self.canvas.itemconfigure(slot.window, state="hidden")
+            self.indices.pop(position)
+        first_retained = next((self.slots[position].frame for position, index in visible.items()
+                               if self.indices.get(position) == index), None)
+        previous_frame = None
+        for position, index in visible.items():
+            slot = self.slots[position]
+            previous = self.indices.get(position)
+            if previous != index:
+                if previous is not None and focus in slot.cells:
+                    self.canvas.focus_set()
+                self.canvas.coords(slot.window, 0, index * height)
+                self.canvas.itemconfigure(slot.window, state="normal")
+                self.indices[position] = index
+                # Tk's focus traversal follows window stacking order.
+                if previous_frame is not None:
+                    slot.frame.lift(previous_frame)
+                elif first_retained is not None:
+                    slot.frame.lower(first_retained)
+            if self.dirty or previous != index:
+                self.render_row(self, slot.controls, self.data[index])
+                for column, cell in enumerate(slot.cells):
+                    if column != 1:
+                        self.column_widths[column] = max(self.column_widths[column], cell.winfo_reqwidth() + 14)
+            previous_frame = slot.frame
+        widths = self.widths()
+        if widths != self.applied_widths or len(self.slots) != old_size:
+            self.applied_widths = widths
+            width_sum = sum(widths)
+            for slot in self.slots:
+                self.canvas.itemconfigure(slot.window, width=width_sum)
+                for column, width in enumerate(widths):
+                    slot.frame.columnconfigure(column, minsize=width)
+            self.queue_headings()
+        self.dirty = False
+
+    def set_title(self, label, title):
+        if getattr(label, "full_title", None) == title:
+            return
+        if not hasattr(label, "title_hint"):
+            label.title_hint = ReadingHint(label, show_date=False)
+        label.full_title = title
+        width = int(label.cget("wraplength"))
+        typeface = self.title_font
+        lines = []
+        line = ""
+        for word in title.split():
+            candidate = f"{line} {word}" if line else word
+            if line and typeface.measure(candidate) > width:
+                lines.append(line)
+                line = word
+            else:
+                line = candidate
+        lines.append(line)
+        clipped = len(lines) > 2
+        lines = lines[:2]
+        for index, value in enumerate(lines):
+            if typeface.measure(value) > width or (index == len(lines) - 1 and clipped):
+                clipped = True
+                while value and typeface.measure(value + "…") > width:
+                    value = value[:-1]
+                lines[index] = value.rstrip() + "…"
+        label.configure(text="\n".join(lines))
+        label.title_hint.hide()
+        label.title_hint.text = title if clipped else None
 
 
 @dataclass(frozen=True)
