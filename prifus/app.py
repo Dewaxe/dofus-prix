@@ -246,7 +246,7 @@ class App:
         listing = self.favorite_pages["Liste"]
         self.favorite_list = ViewportTable(
             listing, ("", "Objet", "Prix", "Prix du craft", "Dernière lecture", "Exclure"),
-            self.build_favorite_row, self.render_favorite_row,
+            self.build_favorite_row, self.render_favorite_row, fixed_columns=True,
         )
         self.favorite_list.pack(fill="both", expand=True)
         self.favorite_hdv_total, self.favorite_craft_total, self.favorite_craft_remaining = self.build_totals(

@@ -172,11 +172,19 @@ class ScrollTable(ttk.Frame):
         self.header.delete("all")
         for column, (heading, (x, width)) in enumerate(zip(self.headings, columns)):
             align = "w" if column < 2 else "e" if heading in {"Requis", "Prix", "Prix du craft"} else "center"
-            edge = x + 7 if align == "w" else x + width - 7 if align == "e" else x + width / 2
+            edge = self.column_anchor(x, width, align)
             self.header.create_text(edge, self.header_height // 2, text=heading, anchor=align,
                                     fill=MUTED, font=self.text_font)
         self.header.create_line(2, self.header_height - 1, self.header.winfo_width() - 3,
                                 self.header_height - 1, fill=BORDER)
+
+    @staticmethod
+    def column_anchor(x, width, anchor):
+        if anchor == "w":
+            return x + 7
+        if anchor == "e":
+            return x + width - 7
+        return x + width / 2
 
     def add(self, widget, row, column, sticky="w"):
         if row not in self.backdrops:
@@ -228,12 +236,14 @@ class TableSlot:
 class ViewportTable(ScrollTable):
     """Keep row windows fixed and update their contents when scrolling."""
 
-    def __init__(self, parent, headings, make_row, render_row):
+    def __init__(self, parent, headings, make_row, render_row, *, fixed_columns=False):
         super().__init__(parent, headings)
         self.canvas.delete(self.content)
         self.body.destroy()
         self.make_row = make_row
         self.render_row = render_row
+        self.fixed_columns = fixed_columns
+        self.cell_anchors = {}
         self.data = ()
         self.slots = []
         self.indices = {}
@@ -283,7 +293,10 @@ class ViewportTable(ScrollTable):
             self.draw_job = self.after_idle(self.draw)
 
     def add(self, widget, _row, column, sticky="w"):
-        widget.grid(row=0, column=column, sticky=sticky, padx=7, pady=(5, 8))
+        if self.fixed_columns:
+            self.cell_anchors[column] = sticky or "center"
+        else:
+            widget.grid(row=0, column=column, sticky=sticky, padx=7, pady=(5, 8))
         widget.bind("<MouseWheel>", self.wheel, add="+")
         self.rows.append(widget)
         return widget
@@ -291,7 +304,10 @@ class ViewportTable(ScrollTable):
     def add_slot(self):
         self.body = ttk.Frame(self.canvas, style="Inset.TFrame")
         backdrop = tk.Canvas(self.body, background=SUNKEN, highlightthickness=0, width=1, height=1)
-        backdrop.grid(row=0, column=0, columnspan=len(self.headings), sticky="nsew", padx=(1, 2), pady=(1, 4))
+        if self.fixed_columns:
+            backdrop.place(x=1, y=1, relwidth=1, width=-3, relheight=1, height=-5)
+        else:
+            backdrop.grid(row=0, column=0, columnspan=len(self.headings), sticky="nsew", padx=(1, 2), pady=(1, 4))
         backdrop.bind("<Configure>", self.draw_backdrop)
         for widget in (self.body, backdrop):
             widget.bind("<MouseWheel>", self.wheel)
@@ -332,6 +348,25 @@ class ViewportTable(ScrollTable):
             edge += width
         self.paint_headings(tuple(columns))
 
+    def position_columns(self, widths):
+        table_width = sum(widths)
+        for slot in self.slots:
+            self.canvas.itemconfigure(slot.window, width=table_width)
+            if not self.fixed_columns:
+                for column, width in enumerate(widths):
+                    slot.frame.columnconfigure(column, minsize=width)
+                continue
+            edge = 0
+            for column, (cell, width) in enumerate(zip(slot.cells, widths)):
+                anchor = self.cell_anchors[column]
+                x = self.column_anchor(edge, width, anchor)
+                options = {"width": width - 14} if column == 1 else {}
+                cell.place(x=x, rely=0.5, y=-1, anchor=anchor, **options)
+                if column == 1 and hasattr(cell, "full_title"):
+                    self.set_title(cell, cell.full_title)
+                edge += width
+        self.queue_headings()
+
     def draw(self):
         self.draw_job = None
         if not self.canvas.winfo_ismapped():
@@ -365,12 +400,7 @@ class ViewportTable(ScrollTable):
         widths = self.widths()
         if widths != self.applied_widths or len(self.slots) != old_size:
             self.applied_widths = widths
-            width_sum = sum(widths)
-            for slot in self.slots:
-                self.canvas.itemconfigure(slot.window, width=width_sum)
-                for column, width in enumerate(widths):
-                    slot.frame.columnconfigure(column, minsize=width)
-            self.queue_headings()
+            self.position_columns(widths)
         if restore_focus:
             target, caret, selection = restore_focus
             target.focus_set()
@@ -400,12 +430,17 @@ class ViewportTable(ScrollTable):
         return None
 
     def set_title(self, label, title):
-        if getattr(label, "full_title", None) == title:
-            return
         if not hasattr(label, "title_hint"):
             label.title_hint = ReadingHint(label, show_date=False)
+            label.title_wrap_limit = int(label.cget("wraplength"))
+        width = label.title_wrap_limit
+        if self.fixed_columns:
+            widths = self.applied_widths or self.widths()
+            width = min(width, widths[1] - 14)
+        if getattr(label, "full_title", None) == title and label.title_width == width:
+            return
         label.full_title = title
-        width = int(label.cget("wraplength"))
+        label.title_width = width
         typeface = self.title_font
         lines = []
         line = ""
