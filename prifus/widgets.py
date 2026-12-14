@@ -226,7 +226,7 @@ class TableSlot:
 
 
 class ViewportTable(ScrollTable):
-    """Reuse the controls inside the viewport as the canvas scrolls."""
+    """Keep row windows fixed and update their contents when scrolling."""
 
     def __init__(self, parent, headings, make_row, render_row):
         super().__init__(parent, headings)
@@ -237,34 +237,42 @@ class ViewportTable(ScrollTable):
         self.data = ()
         self.slots = []
         self.indices = {}
+        self.offset = 0.0
         self.draw_job = None
         self.dirty = True
         self.title_font = font.nametofont("TkDefaultFont", root=parent)
         self.row_height = max(54, 2 * self.title_font.metrics("linespace") + 22)
         self.column_widths = [max(42, self.text_font.measure(heading) + 18) for heading in headings]
         self.applied_widths = None
+        self.row_geometry = None
         self.track.move = self.scroll_to
         self.canvas.bind("<Map>", self.refresh)
+        self.canvas.configure(yscrollcommand="")
 
     def set_rows(self, rows, *, reset=False):
-        if len(rows) != len(self.data):
-            self.canvas.configure(scrollregion=(0, 0, 1, len(rows) * self.row_height))
         self.data = rows
         if reset:
-            self.canvas.yview_moveto(0)
+            self.offset = 0.0
         self.refresh()
 
     def resize(self, _event):
         self.refresh()
 
+    def page_size(self):
+        return max(1, self.canvas.winfo_height() // self.row_height)
+
     def scroll_to(self, fraction):
-        self.canvas.yview_moveto(fraction)
-        self.queue_draw()
+        self.set_offset(fraction * len(self.data))
 
     def wheel(self, event):
-        result = super().wheel(event)
-        self.queue_draw()
-        return result
+        self.set_offset(self.offset - event.delta / 120 * 2)
+        return "break"
+
+    def set_offset(self, offset):
+        previous = round(self.offset)
+        self.offset = max(0, min(offset, len(self.data) - self.page_size()))
+        if round(self.offset) != previous:
+            self.queue_draw()
 
     def refresh(self, _event=None):
         self.dirty = True
@@ -290,13 +298,30 @@ class ViewportTable(ScrollTable):
         self.body.rowconfigure(0, weight=1)
         start = len(self.rows)
         controls = self.make_row(self, 0)
-        window = self.canvas.create_window(0, 0, window=self.body, anchor="nw", height=self.row_height, state="hidden")
+        window = self.canvas.create_window(
+            0, len(self.slots) * self.row_height, window=self.body,
+            anchor="nw", height=self.row_height, state="hidden",
+        )
         self.slots.append(TableSlot(controls, window, self.body, self.rows[start:]))
 
     def widths(self):
         widths = self.column_widths.copy()
         widths[1] = max(widths[1], self.canvas.winfo_width() - sum(widths) + widths[1])
         return widths
+
+    def fit_rows(self, count, page):
+        # Absorb the remaining pixels on a full page so it fills the viewport.
+        extra = max(0, self.canvas.winfo_height() - count * self.row_height) if count == page else 0
+        geometry = count, extra
+        if self.row_geometry == geometry:
+            return
+        self.row_geometry = geometry
+        top = 0
+        for position, slot in enumerate(self.slots[:count], 1):
+            bottom = position * self.row_height + position * extra // count
+            self.canvas.coords(slot.window, 0, top)
+            self.canvas.itemconfigure(slot.window, height=bottom - top)
+            top = bottom
 
     def draw_headings(self):
         self.heading_job = None
@@ -311,47 +336,32 @@ class ViewportTable(ScrollTable):
         self.draw_job = None
         if not self.canvas.winfo_ismapped():
             return
-        top = max(0, int(self.canvas.canvasy(0)))
-        height = self.row_height
-        first = top // height
-        viewport = self.canvas.winfo_height()
-        last = min(len(self.data), (top + viewport + height - 1) // height)
-        needed = min(len(self.data), (viewport + height - 1) // height + 1)
+        page = self.page_size()
+        self.offset = max(0, min(self.offset, len(self.data) - page))
+        first = round(self.offset)
+        needed = min(len(self.data), page)
+        visible = dict(enumerate(range(first, first + needed)))
         old_size = len(self.slots)
         for _ in range(old_size, needed):
             self.add_slot()
-        size = len(self.slots)
-        visible = {index % size: index for index in range(first, last)}
-        focus = self.focus_get()
+        self.fit_rows(needed, page)
+        restore_focus = self.save_row_focus(visible) if not self.dirty and visible != self.indices else None
         for position in self.indices.keys() - visible.keys():
             slot = self.slots[position]
-            if focus in slot.cells:
+            if self.focus_get() in slot.cells:
                 self.canvas.focus_set()
             self.canvas.itemconfigure(slot.window, state="hidden")
-            self.indices.pop(position)
-        first_retained = next((self.slots[position].frame for position, index in visible.items()
-                               if self.indices.get(position) == index), None)
-        previous_frame = None
         for position, index in visible.items():
             slot = self.slots[position]
             previous = self.indices.get(position)
-            if previous != index:
-                if previous is not None and focus in slot.cells:
-                    self.canvas.focus_set()
-                self.canvas.coords(slot.window, 0, index * height)
-                self.canvas.itemconfigure(slot.window, state="normal")
-                self.indices[position] = index
-                # Tk's focus traversal follows window stacking order.
-                if previous_frame is not None:
-                    slot.frame.lift(previous_frame)
-                elif first_retained is not None:
-                    slot.frame.lower(first_retained)
             if self.dirty or previous != index:
                 self.render_row(self, slot.controls, self.data[index])
                 for column, cell in enumerate(slot.cells):
                     if column != 1:
                         self.column_widths[column] = max(self.column_widths[column], cell.winfo_reqwidth() + 14)
-            previous_frame = slot.frame
+            if previous is None:
+                self.canvas.itemconfigure(slot.window, state="normal")
+        self.indices = visible
         widths = self.widths()
         if widths != self.applied_widths or len(self.slots) != old_size:
             self.applied_widths = widths
@@ -361,7 +371,33 @@ class ViewportTable(ScrollTable):
                 for column, width in enumerate(widths):
                     slot.frame.columnconfigure(column, minsize=width)
             self.queue_headings()
+        if restore_focus:
+            target, caret, selection = restore_focus
+            target.focus_set()
+            if caret is not None:
+                target.icursor(caret)
+                if selection:
+                    target.selection_range(*selection)
+        total = max(1, len(self.data))
+        self.track.set(first / total, min(1, (first + page) / total))
         self.dirty = False
+
+    def save_row_focus(self, visible):
+        focus = self.focus_get()
+        for position, index in self.indices.items():
+            cells = self.slots[position].cells
+            if focus not in cells or visible.get(position) == index:
+                continue
+            caret = focus.index("insert") if isinstance(focus, ttk.Entry) else None
+            selection = None
+            if caret is not None and focus.selection_present():
+                selection = focus.index("sel.first"), focus.index("sel.last")
+            self.canvas.focus_set()
+            for dest, next_index in visible.items():
+                if next_index == index:
+                    return self.slots[dest].cells[cells.index(focus)], caret, selection
+            break
+        return None
 
     def set_title(self, label, title):
         if getattr(label, "full_title", None) == title:
