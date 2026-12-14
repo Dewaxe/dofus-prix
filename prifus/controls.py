@@ -5,6 +5,34 @@ from .assets import blend, rounded_image
 from .theme import BORDER, DIM, MUTED, SUNKEN, SURFACE, TEXT, WINE
 
 
+HEADER_STOPS = (
+    (0, "#522C31"), (.1, "#592E35"), (.25, "#783640"), (.4, "#933B49"),
+    (.5, "#A4404F"),
+)
+HEADER_TOP = ((0, "#75575B"), (.5, "#B76672"))
+HEADER_BOTTOM = ((0, "#893945"), (.5, "#B84456"))
+
+
+def header_gradient(master, width, height):
+    def row(stops):
+        colors = []
+        index = 0
+        for x in range((width + 1) // 2):
+            position = x / (width - 1)
+            while position > stops[index + 1][0]:
+                index += 1
+            left, start = stops[index]
+            right, end = stops[index + 1]
+            colors.append(blend(start, end, (position - left) / (right - left)))
+        return "{" + " ".join(colors + colors[:width // 2][::-1]) + "}"
+
+    image = tk.PhotoImage(master=master, width=width, height=height)
+    image.put(f"{row(HEADER_TOP)} {row(HEADER_STOPS)}")
+    image.tk.call(image, "copy", image, "-from", 0, 1, width, 2, "-to", 0, 1, width, height - 1)
+    image.put(row(HEADER_BOTTOM), to=(0, height - 1))
+    return image
+
+
 def rounded_box(canvas, left, top, right, bottom, radius=3, **options):
     radius = max(0, min(radius, (right - left) / 2, (bottom - top) / 2))
     options.setdefault("outline", "")
@@ -45,6 +73,7 @@ class GameButton(tk.Canvas):
         self.hover = False
         self.pressed = False
         self.surface_key = None
+        self.backdrop = None
         self.set_label(text)
         self.bind("<Configure>", self.draw)
         self.bind("<FocusIn>", self.draw)
@@ -108,6 +137,9 @@ class GameButton(tk.Canvas):
         width, height = self.winfo_width(), self.winfo_height()
         if width < 7 or height < 7:
             return
+        if self.backdrop is not None:
+            image, x, y = self.backdrop
+            self.create_image(-x, -y, anchor="nw", image=image)
         light, dark, edge, label = (
             ("#af8452", "#976936", "#c5a176", "#ffffff") if self.primary
             else ("#52504f", "#41403f", "#716b67", "#dddddd")
@@ -135,6 +167,9 @@ class GameButton(tk.Canvas):
             self.create_image(2, 2 + offset, anchor="nw", image=self.face)
         elif self.enabled and (self.hover or self.focus_get() == self):
             background = self.cget("background")
+            if self.backdrop is not None:
+                rgb = image.get(x + width // 2, y + height // 2)
+                background = "#%02x%02x%02x" % rgb
             fill = blend(background, "#211710" if down else "#ffe4be", .27 if down else .13)
             surface_key = width, height, fill
             if self.surface_key != surface_key:

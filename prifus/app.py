@@ -7,22 +7,23 @@ from collections import Counter, deque
 from pathlib import Path
 from queue import Empty, LifoQueue, Queue
 from threading import Thread
-from tkinter import ttk
+from tkinter import font, ttk
 from types import SimpleNamespace
 
 from . import APP_NAME, VERSION
 from .assets import APP_ICON, load_icons, round_icon, rounded_image
 from .catalog import fetch_icon, load_catalog, normalize, refresh_catalog
 from .chrome import (
-    bind_top_resize, bind_window_drag, remove_native_caption, restore_window_placement, set_app_id, window_placement,
+    bind_top_resize, bind_window_drag, bind_window_rounding, remove_native_caption, restore_window_placement, set_app_id,
+    window_placement,
 )
-from .controls import GameButton, InlineDialog, SearchBox, Tabs
+from .controls import GameButton, InlineDialog, SearchBox, Tabs, header_gradient
 from .model import (
     LOTS, UNKNOWN, Prices, Quote, Recipe, ServerHasPrices, Store, clean_name, format_amount, key, relative_date,
     total_quote,
 )
 from .scan import combine_readings, reading_parts, scan_frame
-from .theme import BORDER, RAISED, SURFACE, WINE, WINE_EDGE, configure_theme, dark_caption, dialog_shell, show_dialog
+from .theme import BORDER, RAISED, SURFACE, TEXT, WINE, configure_theme, dark_caption, dialog_shell, show_dialog
 from .widgets import Amount, MoneyLabel, Row, RowList, RowPrices, RowTitle, ScrollTable, ViewportTable
 from .windows import game_windows, watch
 
@@ -115,33 +116,31 @@ class App:
         self.root.deiconify()
 
     def build_layout(self):
-        self.header = ttk.Frame(self.root, style="Wine.TFrame", padding=(14, 5))
+        self.header = tk.Canvas(self.root, width=1, height=46, background=WINE, highlightthickness=0, borderwidth=0)
         self.header.pack(fill="x")
-        self.header.columnconfigure((0, 2), weight=1, uniform="header")
-        self.version_label = ttk.Label(self.header, text=VERSION, style="Version.TLabel")
-        self.version_label.grid(row=0, column=0, sticky="w")
-        self.brand = ttk.Frame(self.header, style="Wine.TFrame")
-        self.brand.grid(row=0, column=1)
-        self.app_logo = ttk.Label(self.brand, image=self.ui_icons["prifus"], style="Wine.TLabel")
-        self.app_logo.pack(side="left", padx=(0, 6))
-        self.app_title = ttk.Label(self.brand, text=APP_NAME, style="Wine.TLabel")
-        self.app_title.pack(side="left")
-        header_actions = ttk.Frame(self.header, style="Wine.TFrame")
-        header_actions.grid(row=0, column=2, sticky="e")
+        self.header_image = None
+        self.header_background = self.header.create_image(0, 0, anchor="nw")
+        self.header.create_text(14, 23, text=VERSION, font=("Open Sans SemiBold", 9), fill="#f2d5d9", anchor="w")
+        title_font = font.Font(root=self.root, family="Montserrat ExtraBold", size=-24)
+        logo = self.ui_icons["prifus"]
+        self.brand_width = logo.width() + 6 + title_font.measure(APP_NAME)
+        self.logo_item = self.header.create_image(0, 23, image=logo, anchor="w")
+        self.title_item = self.header.create_text(0, 23, text=APP_NAME, font=title_font, fill=TEXT, anchor="w")
+        self.header_title_font = title_font
         self.settings_button = GameButton(
-            header_actions, "", self.settings, image=self.ui_icons["parametres"], background=WINE, flat=True,
+            self.header, "", self.settings, image=self.ui_icons["parametres"], background=WINE, flat=True,
         )
-        self.settings_button.pack(side="left", padx=(0, 8))
-        self.window_actions = ttk.Frame(header_actions, style="Wine.TFrame")
         window_button = {"background": WINE, "flat": True, "width": 32}
-        minimize = GameButton(self.window_actions, "", self.root.iconify, image=self.ui_icons["reduire"], **window_button)
+        minimize = GameButton(self.header, "", self.root.iconify, image=self.ui_icons["reduire"], **window_button)
         self.maximize_button = GameButton(
-            self.window_actions, "", self.toggle_maximized, image=self.ui_icons["agrandir"], **window_button,
+            self.header, "", self.toggle_maximized, image=self.ui_icons["agrandir"], **window_button,
         )
-        close = GameButton(self.window_actions, "", self.close, image=self.ui_icons["fermer"], **window_button)
-        for control in (minimize, self.maximize_button, close):
-            control.pack(side="left")
-        tk.Frame(self.root, background=WINE_EDGE, height=1).pack(fill="x")
+        close = GameButton(self.header, "", self.close, image=self.ui_icons["fermer"], **window_button)
+        self.window_actions = (minimize, self.maximize_button, close)
+        self.top_resize = tk.Canvas(self.header, height=5, background=WINE, highlightthickness=0, borderwidth=0,
+                                    cursor="sb_v_double_arrow")
+        self.resize_background = self.top_resize.create_image(0, 0, anchor="nw")
+        self.header.bind("<Configure>", self.draw_header)
 
         pages = ("Comparaison", "Catalogue", "Favoris")
         self.tabs = Tabs(self.root, pages, self.show_page)
@@ -173,6 +172,30 @@ class App:
         self.build_catalog(self.pages["Catalogue"])
         self.build_favorites(self.pages["Favoris"])
 
+    def draw_header(self, _event=None):
+        width, height = self.header.winfo_width(), self.header.winfo_height()
+        if width < 2 or height < 3:
+            return
+        if self.header_image is None or (width, height) != (self.header_image.width(), self.header_image.height()):
+            self.header_image = header_gradient(self.header, width, height)
+            self.header.itemconfigure(self.header_background, image=self.header_image)
+            self.top_resize.itemconfigure(self.resize_background, image=self.header_image)
+        brand_left = (width - self.brand_width) // 2
+        self.header.coords(self.logo_item, brand_left, 23)
+        self.header.coords(self.title_item, brand_left + self.ui_icons["prifus"].width() + 6, 23)
+
+        right = width - 14
+        actions = self.window_actions if self.custom_header else ()
+        for button in reversed(actions):
+            right -= button.winfo_reqwidth()
+            button.backdrop = self.header_image, right, 5
+            button.place(x=right, y=5)
+            button.draw()
+        right -= self.settings_button.winfo_reqwidth() + (8 if actions else 0)
+        self.settings_button.backdrop = self.header_image, right, 5
+        self.settings_button.place(x=right, y=5)
+        self.settings_button.draw()
+
     def schedule_window_header(self, event):
         if event.widget == self.root:
             self.root.after_idle(self.configure_window_header)
@@ -184,10 +207,10 @@ class App:
         if self.custom_header:
             return
         self.custom_header = True
-        self.window_actions.pack(side="left")
-        bind_window_drag(self.root, self.header, self.version_label, self.brand, self.app_logo, self.app_title)
-        self.top_resize = tk.Frame(self.header, height=5, background=WINE, cursor="sb_v_double_arrow")
+        self.draw_header()
+        bind_window_drag(self.root, self.header)
         bind_top_resize(self.root, self.top_resize)
+        bind_window_rounding(self.root, radius=12)
         self.root.bind("<Configure>", self.update_maximize_button, add="+")
         self.update_maximize_button()
 

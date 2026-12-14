@@ -4,7 +4,7 @@ import tkinter as tk
 from ctypes import wintypes
 from tkinter import font, ttk
 
-from .assets import register_fonts
+from .assets import ASSETS, register_fonts
 
 
 BACKGROUND = "#1c1b1a"
@@ -14,7 +14,6 @@ RAISED = "#302c29"
 CONTROL = "#3e3936"
 BORDER = "#524b45"
 WINE = "#763945"
-WINE_EDGE = "#9c5260"
 TEXT = "#f4ede6"
 MUTED = "#c5b9b0"
 DIM = "#a99c92"
@@ -36,17 +35,13 @@ def configure_theme(window):
     style.configure(".", background=BACKGROUND, foreground=TEXT, font=(family, 10))
     style.configure("Surface.TFrame", background=SURFACE)
     style.configure("Inset.TFrame", background=SUNKEN)
-    style.configure("Wine.TFrame", background=WINE)
     style.configure("Raised.TFrame", background=RAISED)
     style.configure("TSeparator", background=BORDER)
-    style.configure("Wine.TSeparator", background=WINE_EDGE)
     style.configure("Muted.TLabel", foreground=MUTED)
     style.configure("Surface.TLabel", background=SURFACE)
     style.configure("SurfaceMuted.TLabel", background=SURFACE, foreground=MUTED)
     style.configure("InsetMuted.TLabel", background=SUNKEN, foreground=MUTED)
-    style.configure("Wine.TLabel", background=WINE, foreground=TEXT, font=("Montserrat ExtraBold", -24))
     style.configure("ModalTitle.TLabel", background=WINE, foreground=TEXT, font=("Montserrat ExtraBold", -21))
-    style.configure("Version.TLabel", background=WINE, foreground="#f2d5d9", font=(family, 9))
     style.configure("DialogTitle.TLabel", background=RAISED, font=(family, 13))
     style.configure("Heading.TLabel", background=SURFACE, font=(family, 18))
     style.configure("Section.TLabel", background=SURFACE, font=(family, 11))
@@ -69,8 +64,25 @@ def configure_theme(window):
     style.configure("TableRow.TFrame", background=TABLE_ROW)
     style.configure("TableRow.TLabel", background=TABLE_ROW)
     style.configure("TableSmall.TLabel", background=TABLE_ROW, foreground=MUTED, font=(family, 9))
-    style.configure("TableRow.TCheckbutton", background=TABLE_ROW, foreground=TEXT)
+    style.configure("TableRow.TCheckbutton", background=TABLE_ROW, focuscolor="#FFD194")
     style.map("TableRow.TCheckbutton", background=[("active", TABLE_ROW)])
+    if "PrifusCheck.indicator" not in style.element_names():
+        window.checkbox_images = tuple(
+            tk.PhotoImage(master=window, file=ASSETS / "icons" / f"{name}.png")
+            for name in ("case-vide", "case-cochee", "case-vide-desactivee", "case-cochee-desactivee")
+        )
+        unchecked, checked, disabled, disabled_checked = window.checkbox_images
+        style.element_create(
+            "PrifusCheck.indicator", "image", unchecked,
+            ("disabled", "selected", disabled_checked), ("disabled", disabled), ("selected", checked),
+        )
+    style.layout("TableRow.TCheckbutton", [
+        ("Checkbutton.padding", {"sticky": "nswe", "children": [
+            ("Checkbutton.focus", {"side": "left", "sticky": "", "children": [
+                ("PrifusCheck.indicator", {"sticky": ""}),
+            ]}),
+        ]}),
+    ])
 
     style.configure(
         "TEntry", background=SUNKEN, fieldbackground=SUNKEN, foreground=TEXT, bordercolor=BORDER,

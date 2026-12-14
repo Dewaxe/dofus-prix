@@ -166,6 +166,67 @@ def remove_native_caption(window):
     return not bool(get_style(handle, -16) & caption)
 
 
+def bind_window_rounding(window, *, radius):
+    handle = window_handle(window)
+    user32 = ctypes.windll.user32
+    gdi32 = ctypes.windll.gdi32
+    create_region = gdi32.CreateRoundRectRgn
+    create_region.argtypes = (ctypes.c_int,) * 6
+    create_region.restype = wintypes.HRGN
+    create_rect = gdi32.CreateRectRgn
+    create_rect.argtypes = (ctypes.c_int,) * 4
+    create_rect.restype = wintypes.HRGN
+    combine_regions = gdi32.CombineRgn
+    combine_regions.argtypes = (wintypes.HRGN, wintypes.HRGN, wintypes.HRGN, ctypes.c_int)
+    set_region = user32.SetWindowRgn
+    set_region.argtypes = (wintypes.HWND, wintypes.HRGN, wintypes.BOOL)
+    delete_region = gdi32.DeleteObject
+    delete_region.argtypes = (wintypes.HGDIOBJ,)
+    get_frame_bounds = ctypes.windll.dwmapi.DwmGetWindowAttribute
+    get_frame_bounds.argtypes = (wintypes.HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD)
+    applied_shape = None
+
+    def update():
+        nonlocal applied_shape
+        state = window.state()
+        if state not in ("normal", "zoomed"):
+            return
+        shape = ()
+        if state == "normal":
+            outer = window_rect(handle)
+            visible = wintypes.RECT()
+            if get_frame_bounds(handle, 9, ctypes.byref(visible), ctypes.sizeof(visible)) != 0:
+                visible = outer  # DWMWA_EXTENDED_FRAME_BOUNDS may be unavailable while hidden.
+            shape = (outer.right - outer.left, outer.bottom - outer.top, visible.left - outer.left,
+                     visible.right - outer.left, visible.bottom - outer.top)
+        if shape == applied_shape:
+            return
+        region = None
+        if shape:
+            width, height, left, right, bottom = shape
+            region = create_region(left, 0, right, bottom, radius * 2, radius * 2)
+            if not region:
+                return
+            # Keep the invisible native resize borders along the straight edges.
+            for bounds in ((0, radius, width, bottom - radius), (left + radius, bottom, right - radius, height)):
+                resize_strip = create_rect(*bounds)
+                if resize_strip:
+                    combine_regions(region, region, resize_strip, 2)  # RGN_OR
+                    delete_region(resize_strip)
+        if set_region(handle, region, True):
+            applied_shape = shape
+        elif region:
+            delete_region(region)
+
+    def schedule(event):
+        if event.widget == window:
+            window.after_idle(update)
+
+    window.bind("<Configure>", schedule, add="+")
+    window.bind("<Map>", schedule, add="+")
+    update()
+
+
 def bind_window_drag(window, *handles):
     handle = window_handle(window)
     offset = None
