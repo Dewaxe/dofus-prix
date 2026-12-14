@@ -1,6 +1,6 @@
 # Prifus
 
-Prifus 0.07.10 est une application Windows pour comparer le prix d’achat d’un objet dans Dofus 3 avec le coût de sa fabrication.
+Prifus 0.07.11 est une application Windows pour comparer le prix d’achat d’un objet dans Dofus 3 avec le coût de sa fabrication.
 
 ## Comparer les coûts
 

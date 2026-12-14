@@ -23,7 +23,7 @@ from .model import (
 )
 from .scan import combine_readings, reading_parts, scan_frame
 from .theme import BORDER, RAISED, SURFACE, WINE, WINE_EDGE, configure_theme, dark_caption, dialog_shell, show_dialog
-from .widgets import Amount, MoneyLabel, Row, RowList, ScrollTable, ViewportTable
+from .widgets import Amount, MoneyLabel, Row, RowList, RowPrices, RowTitle, ScrollTable, ViewportTable
 from .windows import game_windows, watch
 
 
@@ -246,7 +246,7 @@ class App:
         listing = self.favorite_pages["Liste"]
         self.favorite_list = ViewportTable(
             listing, ("", "Objet", "Prix", "Prix du craft", "Dernière lecture", "Exclure"),
-            self.build_favorite_row, self.render_favorite_row, fixed_columns=True,
+            self.build_favorite_row, self.render_favorite_row,
         )
         self.favorite_list.pack(fill="both", expand=True)
         self.favorite_hdv_total, self.favorite_craft_total, self.favorite_craft_remaining = self.build_totals(
@@ -428,8 +428,8 @@ class App:
         return self.catalog_costs[identifier]
 
     @staticmethod
-    def to_amount(quote, note=""):
-        return Amount(quote.value, note, market=quote.market, date=quote.date)
+    def to_amount(quote, note="", *, empty=UNKNOWN):
+        return Amount(quote.value, note, empty=empty, market=quote.market, date=quote.date)
 
     def open_catalog_item(self, row):
         if isinstance(row, int):
@@ -547,9 +547,10 @@ class App:
     def build_ingredient_row(self, table, row):
         entry = SimpleNamespace(part=None, server=None, state=None, updating=False)
         entry.icon = table.add(ttk.Label(table.body, style="TableRow.TLabel"), row, 0)
-        entry.title = table.add(ttk.Label(
-            table.body, style="TableRow.TLabel", wraplength=200, cursor="hand2",
-        ), row, 1)
+        viewport = isinstance(table, ViewportTable)
+        title = (RowTitle(table.body, table.title_font, 200) if viewport else
+                 ttk.Label(table.body, style="TableRow.TLabel", wraplength=200, cursor="hand2"))
+        entry.title = table.add(title, row, 1)
         for widget in (entry.icon, entry.title):
             widget.bind("<Button-1>", lambda _: table.select_part(entry.part[:2])
                         if entry.server == self.server.get() and entry.part else None)
@@ -564,12 +565,15 @@ class App:
             command=lambda: entry.owned.set(str(entry.part[2] if entry.check.get() else 0))
             if entry.server == self.server.get() and entry.part else None,
         ), row, 4, "")
-        prices = table.add(ttk.Frame(table.body, style="TableRow.TFrame"), row, 5, "e")
-        entry.price = MoneyLabel(prices, self.currency)
-        entry.price.pack(anchor="e")
-        entry.bulk = MoneyLabel(prices, self.currency, hint_caption="Meilleur prix", style="TableSmall.TLabel")
-        for widget in (entry.price, entry.bulk):
-            widget.bind("<MouseWheel>", table.wheel)
+        if viewport:
+            entry.price = table.add(RowPrices(table.body, self.currency, table.title_font, table.text_font), row, 5, "e")
+        else:
+            prices = table.add(ttk.Frame(table.body, style="TableRow.TFrame"), row, 5, "e")
+            entry.price = MoneyLabel(prices, self.currency)
+            entry.price.pack(anchor="e")
+            entry.bulk = MoneyLabel(prices, self.currency, hint_caption="Meilleur prix", style="TableSmall.TLabel")
+            for widget in (entry.price, entry.bulk):
+                widget.bind("<MouseWheel>", table.wheel)
 
         def stock_changed(*_):
             if not entry.updating and entry.server == self.server.get() and entry.part:
@@ -588,7 +592,7 @@ class App:
                 table.canvas.focus_set()
             entry.part, entry.server = part, server
             if isinstance(table, ViewportTable):
-                table.set_title(entry.title, name)
+                entry.title.show(name)
             else:
                 entry.title.configure(text=name)
             entry.required.configure(text=format_amount(count))
@@ -616,8 +620,12 @@ class App:
         entry.check.set(quantity >= count)
         needed = max(0, count - quantity)
         quote = prices.quote(needed)
-        self.show_quote(entry.price, quote, "Row")
         alternative = prices.bulk_price(needed, quote)
+        if isinstance(table, ViewportTable):
+            bulk = self.to_amount(alternative) if alternative.value is not None else None
+            entry.price.show(self.to_amount(quote), bulk)
+            return
+        self.show_quote(entry.price, quote, "Row")
         if alternative.value is None:
             entry.bulk.pack_forget()
         else:
@@ -719,11 +727,9 @@ class App:
     def build_favorite_row(self, table, row):
         entry = SimpleNamespace(data=None)
         entry.icon = table.add(ttk.Label(table.body, style="TableRow.TLabel"), row, 0)
-        entry.title = table.add(ttk.Label(
-            table.body, style="TableRow.TLabel", wraplength=165, cursor="hand2",
-        ), row, 1)
-        entry.price = table.add(MoneyLabel(table.body, self.currency), row, 2, "e")
-        entry.craft = table.add(MoneyLabel(table.body, self.currency), row, 3, "e")
+        entry.title = table.add(RowTitle(table.body, table.title_font, 165), row, 1)
+        entry.price = table.add(RowPrices(table.body, self.currency, table.title_font, table.text_font), row, 2, "e")
+        entry.craft = table.add(RowPrices(table.body, self.currency, table.title_font, table.text_font), row, 3, "e")
         entry.seen = table.add(ttk.Label(table.body, style="TableSmall.TLabel"), row, 4, "")
         entry.excluded = tk.BooleanVar(table)
 
@@ -749,15 +755,15 @@ class App:
             table.canvas.focus_set()
         entry.data = data
         count = sum(size * lots for size, lots in price.lots) or output
-        table.set_title(entry.title, f"{name} ×{count}" if count > 1 else name)
+        entry.title.show(f"{name} ×{count}" if count > 1 else name)
         image = self.icon(item)
         if getattr(entry.icon, "displayed_image", None) != image:
             entry.icon.configure(image=image)
             entry.icon.displayed_image = image
         if entry.excluded.get() != skip:
             entry.excluded.set(skip)
-        self.show_quote(entry.price, price, "Row")
-        self.show_quote(entry.craft, craft, "Row", empty="Incomplet" if recipe is not False else "Sans recette")
+        entry.price.show(self.to_amount(price))
+        entry.craft.show(self.to_amount(craft, empty="Sans recette" if recipe is False else "Incomplet"))
         reading_ids = [item_id, *(part_id for _, part_id, _ in recipe[1])] if recipe else [item_id]
         reading_date = min((self.seen[part_id] for part_id in reading_ids if part_id in self.seen), default=None)
         caption = relative_date(reading_date)

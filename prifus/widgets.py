@@ -73,6 +73,118 @@ class Amount:
     date: str | None = None
 
 
+class RowTitle(tk.Canvas):
+    def __init__(self, parent, typeface, wrap_limit):
+        super().__init__(parent, background=TABLE_ROW, highlightthickness=0, width=1, height=1, cursor="hand2")
+        self.typeface = typeface
+        self.wrap_limit = wrap_limit
+        self.caption = ""
+        self.displayed_title = None
+        self.text = self.create_text(0, 0, font=typeface, anchor="w", fill=TEXT)
+        self.hint = ReadingHint(self, show_date=False)
+        self.bind("<Configure>", self.draw)
+
+    def show(self, title):
+        if self.caption != title:
+            self.caption = title
+            self.draw()
+
+    def draw(self, event=None):
+        if event is not None:
+            self.coords(self.text, 0, event.height / 2)
+        width = min(self.wrap_limit, self.winfo_width() - 3)
+        if width <= 0 or self.displayed_title == (self.caption, width):
+            return
+        self.displayed_title = self.caption, width
+        lines = []
+        line = ""
+        for word in self.caption.split():
+            candidate = f"{line} {word}" if line else word
+            if line and self.typeface.measure(candidate) > width:
+                lines.append(line)
+                line = word
+            else:
+                line = candidate
+        lines.append(line)
+        clipped = len(lines) > 2
+        lines = lines[:2]
+        for index, value in enumerate(lines):
+            if self.typeface.measure(value) > width or (index == len(lines) - 1 and clipped):
+                clipped = True
+                while value and self.typeface.measure(value + "…") > width:
+                    value = value[:-1]
+                lines[index] = value.rstrip() + "…"
+        self.itemconfigure(self.text, text="\n".join(lines))
+        self.hint.hide()
+        self.hint.text = self.caption if clipped else None
+
+
+class RowPrices(tk.Canvas):
+    """Paint the regular price and the alternative together in one cell."""
+
+    def __init__(self, parent, symbol, typeface, small_font):
+        super().__init__(parent, background=TABLE_ROW, highlightthickness=0, width=1, height=1)
+        self.symbol = symbol
+        self.symbol_width = symbol.width() + 3
+        self.fonts = typeface, small_font
+        self.line_gap = max(typeface.metrics("linespace"), small_font.metrics("linespace")) + 2
+        self.amounts = ()
+        self.content_width = 1
+        self.lines = tuple(
+            (self.create_text(0, 0, font=face, anchor="e", state="hidden"),
+             self.create_image(0, 0, image=symbol, anchor="e", state="hidden"))
+            for face in self.fonts
+        )
+        self.hint = ReadingHint(self)
+        self.bind("<Enter>", self.hover)
+        self.bind("<Motion>", self.hover)
+        self.bind("<Configure>", self.position_amounts)
+
+    def show(self, primary, alternative=None):
+        amounts = (primary, alternative) if alternative is not None else (primary,)
+        if amounts == self.amounts:
+            return
+        self.amounts = amounts
+        self.hint.hide()
+        needed_width = 1
+        for index, (text_id, image_id) in enumerate(self.lines):
+            if index >= len(amounts):
+                self.itemconfigure(text_id, state="hidden")
+                self.itemconfigure(image_id, state="hidden")
+                continue
+            amount = amounts[index]
+            has_value = amount.value is not None
+            text = format_amount(amount.value) if has_value else amount.empty
+            color = MUTED if index else GOLD if amount.market and has_value else "#b7b7b7"
+            self.itemconfigure(text_id, text=text, fill=color, state="normal")
+            self.itemconfigure(image_id, state="normal" if has_value else "hidden")
+            symbol_width = self.symbol_width if has_value else 0
+            needed_width = max(needed_width, self.fonts[index].measure(text) + symbol_width + 3)
+        self.content_width = needed_width
+        self.position_amounts()
+
+    def position_amounts(self, _event=None):
+        right = self.winfo_width()
+        center = self.winfo_height() / 2
+        first = center - self.line_gap / 2 if len(self.amounts) == 2 else center
+        for index, amount in enumerate(self.amounts):
+            text_id, image_id = self.lines[index]
+            y = first + index * self.line_gap
+            symbol_width = self.symbol_width if amount.value is not None else 0
+            self.coords(text_id, right - symbol_width, y)
+            self.coords(image_id, right, y + 1)
+
+    def hover(self, event):
+        if not self.amounts:
+            return
+        index = int(len(self.amounts) == 2 and event.y >= self.winfo_height() / 2)
+        caption = "Meilleur prix" if index else ""
+        date = self.amounts[index].date
+        if not self.hint.popup or (self.hint.date, self.hint.caption) != (date, caption):
+            self.hint.date, self.hint.caption = date, caption
+            self.hint.show(event)
+
+
 class TableScrollbar(tk.Canvas):
     def __init__(self, parent, move, *, top=0):
         super().__init__(parent, background=SUNKEN, highlightthickness=0, width=13, takefocus=False)
@@ -229,20 +341,18 @@ class ScrollTable(ttk.Frame):
 class TableSlot:
     controls: object
     window: int
-    frame: ttk.Frame
-    cells: list
+    cells: list[tk.Widget]
 
 
 class ViewportTable(ScrollTable):
     """Keep row windows fixed and update their contents when scrolling."""
 
-    def __init__(self, parent, headings, make_row, render_row, *, fixed_columns=False):
+    def __init__(self, parent, headings, make_row, render_row):
         super().__init__(parent, headings)
         self.canvas.delete(self.content)
         self.body.destroy()
         self.make_row = make_row
         self.render_row = render_row
-        self.fixed_columns = fixed_columns
         self.cell_anchors = {}
         self.data = ()
         self.slots = []
@@ -293,10 +403,7 @@ class ViewportTable(ScrollTable):
             self.draw_job = self.after_idle(self.draw)
 
     def add(self, widget, _row, column, sticky="w"):
-        if self.fixed_columns:
-            self.cell_anchors[column] = sticky or "center"
-        else:
-            widget.grid(row=0, column=column, sticky=sticky, padx=7, pady=(5, 8))
+        self.cell_anchors[column] = sticky or "center"
         widget.bind("<MouseWheel>", self.wheel, add="+")
         self.rows.append(widget)
         return widget
@@ -304,21 +411,17 @@ class ViewportTable(ScrollTable):
     def add_slot(self):
         self.body = ttk.Frame(self.canvas, style="Inset.TFrame")
         backdrop = tk.Canvas(self.body, background=SUNKEN, highlightthickness=0, width=1, height=1)
-        if self.fixed_columns:
-            backdrop.place(x=1, y=1, relwidth=1, width=-3, relheight=1, height=-5)
-        else:
-            backdrop.grid(row=0, column=0, columnspan=len(self.headings), sticky="nsew", padx=(1, 2), pady=(1, 4))
+        backdrop.place(x=1, y=1, relwidth=1, width=-3, relheight=1, height=-5)
         backdrop.bind("<Configure>", self.draw_backdrop)
         for widget in (self.body, backdrop):
             widget.bind("<MouseWheel>", self.wheel)
-        self.body.rowconfigure(0, weight=1)
         start = len(self.rows)
         controls = self.make_row(self, 0)
         window = self.canvas.create_window(
             0, len(self.slots) * self.row_height, window=self.body,
             anchor="nw", height=self.row_height, state="hidden",
         )
-        self.slots.append(TableSlot(controls, window, self.body, self.rows[start:]))
+        self.slots.append(TableSlot(controls, window, self.rows[start:]))
 
     def widths(self):
         widths = self.column_widths.copy()
@@ -352,18 +455,14 @@ class ViewportTable(ScrollTable):
         table_width = sum(widths)
         for slot in self.slots:
             self.canvas.itemconfigure(slot.window, width=table_width)
-            if not self.fixed_columns:
-                for column, width in enumerate(widths):
-                    slot.frame.columnconfigure(column, minsize=width)
-                continue
             edge = 0
             for column, (cell, width) in enumerate(zip(slot.cells, widths)):
                 anchor = self.cell_anchors[column]
                 x = self.column_anchor(edge, width, anchor)
-                options = {"width": width - 14} if column == 1 else {}
+                options = {}
+                if isinstance(cell, tk.Canvas):
+                    options = {"width": width - 14, "relheight": 1, "height": -13}
                 cell.place(x=x, rely=0.5, y=-1, anchor=anchor, **options)
-                if column == 1 and hasattr(cell, "full_title"):
-                    self.set_title(cell, cell.full_title)
                 edge += width
         self.queue_headings()
 
@@ -393,7 +492,8 @@ class ViewportTable(ScrollTable):
                 self.render_row(self, slot.controls, self.data[index])
                 for column, cell in enumerate(slot.cells):
                     if column != 1:
-                        self.column_widths[column] = max(self.column_widths[column], cell.winfo_reqwidth() + 14)
+                        content = cell.content_width if isinstance(cell, RowPrices) else cell.winfo_reqwidth()
+                        self.column_widths[column] = max(self.column_widths[column], content + 14)
             if previous is None:
                 self.canvas.itemconfigure(slot.window, state="normal")
         self.indices = visible
@@ -428,42 +528,6 @@ class ViewportTable(ScrollTable):
                     return self.slots[dest].cells[cells.index(focus)], caret, selection
             break
         return None
-
-    def set_title(self, label, title):
-        if not hasattr(label, "title_hint"):
-            label.title_hint = ReadingHint(label, show_date=False)
-            label.title_wrap_limit = int(label.cget("wraplength"))
-        width = label.title_wrap_limit
-        if self.fixed_columns:
-            widths = self.applied_widths or self.widths()
-            width = min(width, widths[1] - 14)
-        if getattr(label, "full_title", None) == title and label.title_width == width:
-            return
-        label.full_title = title
-        label.title_width = width
-        typeface = self.title_font
-        lines = []
-        line = ""
-        for word in title.split():
-            candidate = f"{line} {word}" if line else word
-            if line and typeface.measure(candidate) > width:
-                lines.append(line)
-                line = word
-            else:
-                line = candidate
-        lines.append(line)
-        clipped = len(lines) > 2
-        lines = lines[:2]
-        for index, value in enumerate(lines):
-            if typeface.measure(value) > width or (index == len(lines) - 1 and clipped):
-                clipped = True
-                while value and typeface.measure(value + "…") > width:
-                    value = value[:-1]
-                lines[index] = value.rstrip() + "…"
-        label.configure(text="\n".join(lines))
-        label.title_hint.hide()
-        label.title_hint.text = title if clipped else None
-
 
 @dataclass(frozen=True)
 class Row:
