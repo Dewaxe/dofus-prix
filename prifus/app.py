@@ -17,7 +17,7 @@ from .chrome import (
     bind_top_resize, bind_window_drag, bind_window_rounding, remove_native_caption, restore_window_placement, set_app_id,
     window_placement,
 )
-from .controls import GameButton, InlineDialog, SearchBox, Tabs, header_gradient
+from .controls import GameButton, InlineDialog, SearchBox, TableCheckbutton, Tabs, header_gradient
 from .model import (
     LOTS, UNKNOWN, Prices, Quote, Recipe, ServerHasPrices, Store, clean_name, format_amount, key, relative_date,
     total_quote,
@@ -583,8 +583,8 @@ class App:
         entry.field = table.add(ttk.Entry(
             table.body, width=8, textvariable=entry.owned, validate="key", validatecommand=table.validate_quantity,
         ), row, 3, "")
-        entry.checkbox = table.add(ttk.Checkbutton(
-            table.body, variable=entry.check, style="TableRow.TCheckbutton",
+        entry.checkbox = table.add(TableCheckbutton(
+            table.body, variable=entry.check,
             command=lambda: entry.owned.set(str(entry.part[2] if entry.check.get() else 0))
             if entry.server == self.server.get() and entry.part else None,
         ), row, 4, "")
@@ -767,8 +767,8 @@ class App:
                 self.set_favorite(item_id, name, entry.excluded.get())
 
         entry.title.bind("<Button-1>", open_item)
-        entry.checkbox = table.add(ttk.Checkbutton(
-            table.body, variable=entry.excluded, style="TableRow.TCheckbutton", command=exclude,
+        entry.checkbox = table.add(TableCheckbutton(
+            table.body, variable=entry.excluded, command=exclude,
         ), row, 5, "")
         return entry
 

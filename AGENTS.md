@@ -18,7 +18,7 @@ Consulter le [README](README.md) pour le périmètre et les comparaisons attendu
 
 ## Interface
 
-- Conserver un repère de focus visible au clavier sur les cases à cocher en éclaircissant leur bordure. Le focus ne doit jamais afficher les pointillés natifs de Tk ni ajouter de contour extérieur. Vérifier les états coché et décoché avec la touche Tab.
+- Conserver un repère de focus visible au clavier sur les cases à cocher en éclaircissant leur bordure. Après un clic, la bordure garde sa couleur normale. Le focus ne doit jamais afficher les pointillés natifs de Tk ni ajouter de contour extérieur. Vérifier les états coché et décoché avec la touche Tab.
 
 ## Calcul et affichage des prix
 

@@ -258,6 +258,17 @@ class GameButton(tk.Canvas):
         tracked_text(self, x, middle, self.text, self.font, 0, "#dddddd" if self.enabled else DIM)
 
 
+class TableCheckbutton(ttk.Checkbutton):
+    def __init__(self, parent, **options):
+        super().__init__(parent, style="TableRow.TCheckbutton", **options)
+        self.bind("<ButtonPress-1>", lambda _: self.configure(style="Pointer.TableRow.TCheckbutton"))
+        self.bind("<FocusOut>", self.show_keyboard_focus)
+        self.bind("<KeyPress>", self.show_keyboard_focus)
+
+    def show_keyboard_focus(self, _event):
+        self.configure(style="TableRow.TCheckbutton")
+
+
 TAB_SPACING = 1.65
 TAB_BACKGROUND = "#252524"
 TAB_TEXT = {"active": "#FFD194", "inactive": "#B2AAAB", "hover": "#FFFFFF"}

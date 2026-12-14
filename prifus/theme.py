@@ -75,16 +75,20 @@ def configure_theme(window):
             )
         )
         unchecked, checked, disabled, disabled_checked, focused, focused_checked = window.checkbox_images
+        disabled_images = (("disabled", "selected", disabled_checked), ("disabled", disabled))
         style.element_create(
-            "PrifusCheck.indicator", "image", unchecked,
-            ("disabled", "selected", disabled_checked), ("disabled", disabled),
+            "PrifusCheck.indicator", "image", unchecked, *disabled_images,
             ("focus", "selected", focused_checked), ("focus", focused), ("selected", checked),
         )
-    style.layout("TableRow.TCheckbutton", [
-        ("Checkbutton.padding", {"sticky": "nswe", "children": [
-            ("PrifusCheck.indicator", {"side": "left", "sticky": ""}),
-        ]}),
-    ])
+        style.element_create("PrifusPointerCheck.indicator", "image", unchecked, *disabled_images,
+                             ("selected", checked))
+    for name, indicator in (("TableRow.TCheckbutton", "PrifusCheck.indicator"),
+                            ("Pointer.TableRow.TCheckbutton", "PrifusPointerCheck.indicator")):
+        style.layout(name, [
+            ("Checkbutton.padding", {"sticky": "nswe", "children": [
+                (indicator, {"side": "left", "sticky": ""}),
+            ]}),
+        ])
 
     style.configure(
         "TEntry", background=SUNKEN, fieldbackground=SUNKEN, foreground=TEXT, bordercolor=BORDER,
