@@ -150,7 +150,7 @@ class App:
         footer.pack(side="bottom", fill="x")
         self.capture_button = GameButton(
             footer, "Démarrer la lecture", self.toggle_reader, primary=True, image=self.ui_icons["lecture"],
-            icon_offset=2,
+            icon_offset=2, padding=24,
         )
         self.capture_button.set_enabled(False)
         self.capture_button.pack(side="right")

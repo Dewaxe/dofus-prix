@@ -63,10 +63,16 @@ PRIMARY_BUTTON_COLORS = {
     "pressed": ("#CFBA9D", "#C6AF8F", "#B89F7E", "#79634B"),
     "disabled": ("#433D38", "#3F3935", "#3B3632", "#4C4540"),
 }
+GRAY_BUTTON_COLORS = {
+    "normal": ("#3C3A3A", "#444242", "#3B3939", "#6C6B6B"),
+    "hover": ("#5D5959", "#696565", "#5B5757", "#838181"),
+    "pressed": ("#7E7E7E", "#8E8E8E", "#7C7C7B", "#9C9B9C"),
+    "disabled": ("#393737", "#363434", "#323030", "#4A4747"),
+}
 
 
-def primary_button_face(master, width, height, state):
-    top, middle, bottom, edge = PRIMARY_BUTTON_COLORS[state]
+def button_face(master, width, height, state, palette, *, highlight, inset):
+    top, middle, bottom, _ = palette
     radius = min(3, width // 2, height // 2)
     corners = corner_coverages(radius)
     rows = bytearray()
@@ -74,9 +80,9 @@ def primary_button_face(master, width, height, state):
         position = 2 * y / max(1, height - 1)
         color = blend(top, middle, position) if position <= 1 else blend(middle, bottom, position - 1)
         if y < 3 and state == "pressed":
-            color = blend(color, edge, (.18, .09, .04)[y])
+            color = blend(color, inset, (.18, .09, .04)[y])
         elif y < 2 and state in ("normal", "hover"):
-            color = blend(color, "#FFE0A6", (.07, .03)[y])
+            color = blend(color, highlight, (.07, .03)[y])
         rgb = bytes.fromhex(color[1:])
         shades = [bytes(channel + variation for channel in rgb) for variation in (-1, 0, 1)]
         distance = min(y, height - 1 - y)
@@ -93,7 +99,7 @@ def primary_button_face(master, width, height, state):
 
 class GameButton(tk.Canvas):
     def __init__(self, parent, text, command, *, primary=False, image=None, background=SURFACE,
-                 width=None, flat=False, icon_offset=0):
+                 width=None, flat=False, icon_offset=0, padding=16):
         if width is None:
             width = image.width() + 13 if image else 32
         super().__init__(parent, width=width, height=35 if flat else 32, background=background,
@@ -103,7 +109,9 @@ class GameButton(tk.Canvas):
         self.image = image
         self.flat = flat
         self.icon_offset = icon_offset
-        self.font = font.Font(root=parent, family="Montserrat ExtraBold", size=-11)
+        self.padding = padding
+        self.font = font.Font(root=parent, family="Montserrat ExtraBold" if flat else "Montserrat Bold",
+                              size=-11 if flat else -12)
         self.enabled = True
         self.hover = False
         self.pressed = False
@@ -124,17 +132,10 @@ class GameButton(tk.Canvas):
         self.text = text.upper()
         if primary is not None:
             self.primary = primary
-        primary_style = self.primary and not self.flat
-        if primary_style:
-            self.font.configure(family="Montserrat Bold", size=-12)
-        else:
-            self.font.configure(family="Montserrat ExtraBold", size=-11)
-        self.label_width = tracked_width(self.font, self.text, 0)
-        if primary_style:
-            self.configure(width=max(155, self.label_width + 32), height=37)
-        elif not self.flat:
-            icon_width = self.image.width() + (7 if self.text else 0) if self.image else 0
-            self.configure(width=self.label_width + icon_width + 44, height=32)
+        if not self.flat:
+            self.icon_space = self.image.width() + (8 if self.text else 0) if self.image else 0
+            self.configure(width=max(155, self.icon_space + self.font.measure(self.text) + 2 * self.padding),
+                           height=37)
         self.draw()
 
     def set_enabled(self, enabled):
@@ -174,7 +175,7 @@ class GameButton(tk.Canvas):
         if self.enabled:
             return self.command()
 
-    def draw_primary(self, width, height):
+    def draw_button(self, width, height):
         if not self.enabled:
             state = "disabled"
         elif self.pressed and self.hover:
@@ -183,16 +184,22 @@ class GameButton(tk.Canvas):
             state = "hover" if self.hover else "normal"
         focused = self.enabled and state == "normal" and self.focus_get() == self
         background = self.cget("background")
-        surface_key = width, height, state, focused, background
+        surface_key = width, height, self.primary, state, focused, background
         if self.surface_key != surface_key:
-            _, _, _, edge = PRIMARY_BUTTON_COLORS[state]
-            shadow = blend(background, "#120D08", .38 if state == "pressed" else .56)
+            palette = (PRIMARY_BUTTON_COLORS if self.primary else GRAY_BUTTON_COLORS)[state]
+            _, mid, bottom, edge = palette
+            inset = edge if self.primary else "#545353"
+            highlight = "#FFE0A6" if self.primary else mid
+            shadow = blend(background, "#120D08" if self.primary else "#100F0F",
+                           .38 if state == "pressed" else .56)
             self.shadow = rounded_image(self, width - 2, height - 3, 4, shadow)
-            self.edge = rounded_image(self, width - 2, height - 3, 4, edge)
-            self.face = primary_button_face(self, width - 4, height - 5, state)
+            edge_bottom = None if self.primary else blend(edge, bottom, .65)
+            self.edge = rounded_image(self, width - 2, height - 3, 4, edge, bottom=edge_bottom)
+            self.face = button_face(self, width - 4, height - 5, state, palette, highlight=highlight, inset=inset)
             self.halo = None
             if state == "hover" or focused:
-                light = blend(background, "#FAD399", .16 if state == "hover" else .10)
+                light = blend(background, "#FAD399" if self.primary else "#DEDBDB",
+                              .16 if state == "hover" else .10)
                 self.halo = rounded_image(self, width, height - 1, 5, light)
             self.surface_key = surface_key
         top = 2 if state == "pressed" else 1
@@ -202,11 +209,16 @@ class GameButton(tk.Canvas):
         self.create_image(1, top, image=self.edge, anchor="nw")
         self.create_image(2, top + 1, image=self.face, anchor="nw")
 
-        x, y = width // 2, top + (height - 3) // 2
+        x, y = (width + self.icon_space) // 2, top + (height - 3) // 2
+        if self.image:
+            icon_left = (width - self.font.measure(self.text) - self.icon_space) // 2
+            self.create_image(icon_left, y + self.icon_offset, image=self.image, anchor="w")
+        outline = "#5A4939" if self.primary else "#393737"
+        shadow = "#493522" if self.primary else "#262424"
         text_options = {"text": self.text, "font": self.font}
-        self.create_text(x, y + 2, fill="#493522", **text_options)
+        self.create_text(x, y + 2, fill=shadow, **text_options)
         for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
-            self.create_text(x + dx, y + dy, fill="#5A4939", **text_options)
+            self.create_text(x + dx, y + dy, fill=outline, **text_options)
         self.create_text(x, y, fill="#F2F2F2" if self.enabled else DIM, **text_options)
 
     def draw(self, _event=None):
@@ -217,32 +229,12 @@ class GameButton(tk.Canvas):
         if self.backdrop is not None:
             image, x, y = self.backdrop
             self.create_image(-x, -y, anchor="nw", image=image)
-        if self.primary and not self.flat:
-            self.draw_primary(width, height)
-            return
-        light, dark, edge, label = "#52504f", "#41403f", "#716b67", "#dddddd"
-        down = self.enabled and self.pressed and self.hover
-        if not self.enabled:
-            light, dark, edge, label = "#433d38", "#3b3632", "#4c4540", DIM
-        elif down:
-            light, dark, edge = dark, blend(dark, "#211710", .22), blend(edge, dark, .38)
-        elif self.hover:
-            light, dark = blend(light, "#ffe4be", .13), blend(dark, "#ffe4be", .10)
-        elif self.focus_get() == self:
-            light = blend(light, "#e0d4c8", .08)
-
-        offset = 2 if down else 0
         if not self.flat:
-            surface_key = width, height, light, dark, edge
-            if self.surface_key != surface_key:
-                self.shadow = rounded_image(self, width - 2, height - 4, 5, "#131110")
-                self.edge = rounded_image(self, width - 2, height - 4, 5, edge)
-                self.face = rounded_image(self, width - 4, height - 6, 4, light, bottom=dark)
-                self.surface_key = surface_key
-            self.create_image(1, 3, anchor="nw", image=self.shadow)
-            self.create_image(1, 1 + offset, anchor="nw", image=self.edge)
-            self.create_image(2, 2 + offset, anchor="nw", image=self.face)
-        elif self.enabled and (self.hover or self.focus_get() == self):
+            self.draw_button(width, height)
+            return
+        down = self.enabled and self.pressed and self.hover
+        offset = 2 if down else 0
+        if self.enabled and (self.hover or self.focus_get() == self):
             background = self.cget("background")
             if self.backdrop is not None:
                 rgb = image.get(x + width // 2, y + height // 2)
@@ -253,8 +245,9 @@ class GameButton(tk.Canvas):
                 self.face = rounded_image(self, width - 4, height - 6, 5, fill)
                 self.surface_key = surface_key
             self.create_image(2, 3, anchor="nw", image=self.face)
-        middle = (height // 2 if self.flat else (height - 2) // 2) + offset
-        x = (width - self.label_width) / 2
+        middle = height // 2 + offset
+        label_width = tracked_width(self.font, self.text, 0)
+        x = (width - label_width) / 2
         if self.image:
             image_width = self.image.width()
             gap = 7 if self.text else 0
@@ -262,7 +255,7 @@ class GameButton(tk.Canvas):
             self.create_image(x, middle + self.icon_offset, anchor="w", image=self.image)
             x += image_width + gap
         tracked_text(self, x, middle + 1, self.text, self.font, 0, "#201814")
-        tracked_text(self, x, middle, self.text, self.font, 0, label)
+        tracked_text(self, x, middle, self.text, self.font, 0, "#dddddd" if self.enabled else DIM)
 
 
 TAB_SPACING = 1.65
