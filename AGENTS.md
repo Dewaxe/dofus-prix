@@ -16,6 +16,10 @@ Consulter le [README](README.md) pour le périmètre et les comparaisons attendu
 - Conserver un historique des objets déjà identifiés et le rendre accessible après redémarrage de l’application.
 - Ne déclencher aucune action dans le jeu. Les clics, frappes, déplacements, recherches en HDV, achats, ventes et crafts restent manuels.
 
+## Interface
+
+- Conserver un repère de focus visible au clavier sur les cases à cocher en éclaircissant leur bordure. Le focus ne doit jamais afficher les pointillés natifs de Tk ni ajouter de contour extérieur. Vérifier les états coché et décoché avec la touche Tab.
+
 ## Calcul et affichage des prix
 
 - Lire directement dans le jeu et afficher le prix moyen estimé et le prix le plus bas en HDV pour l’objet et pour chacun des ingrédients nécessaires à sa fabrication.

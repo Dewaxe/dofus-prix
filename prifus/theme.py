@@ -64,23 +64,25 @@ def configure_theme(window):
     style.configure("TableRow.TFrame", background=TABLE_ROW)
     style.configure("TableRow.TLabel", background=TABLE_ROW)
     style.configure("TableSmall.TLabel", background=TABLE_ROW, foreground=MUTED, font=(family, 9))
-    style.configure("TableRow.TCheckbutton", background=TABLE_ROW, focuscolor="#FFD194")
+    style.configure("TableRow.TCheckbutton", background=TABLE_ROW)
     style.map("TableRow.TCheckbutton", background=[("active", TABLE_ROW)])
     if "PrifusCheck.indicator" not in style.element_names():
         window.checkbox_images = tuple(
             tk.PhotoImage(master=window, file=ASSETS / "icons" / f"{name}.png")
-            for name in ("case-vide", "case-cochee", "case-vide-desactivee", "case-cochee-desactivee")
+            for name in (
+                "case-vide", "case-cochee", "case-vide-desactivee", "case-cochee-desactivee",
+                "case-vide-focus", "case-cochee-focus",
+            )
         )
-        unchecked, checked, disabled, disabled_checked = window.checkbox_images
+        unchecked, checked, disabled, disabled_checked, focused, focused_checked = window.checkbox_images
         style.element_create(
             "PrifusCheck.indicator", "image", unchecked,
-            ("disabled", "selected", disabled_checked), ("disabled", disabled), ("selected", checked),
+            ("disabled", "selected", disabled_checked), ("disabled", disabled),
+            ("focus", "selected", focused_checked), ("focus", focused), ("selected", checked),
         )
     style.layout("TableRow.TCheckbutton", [
         ("Checkbutton.padding", {"sticky": "nswe", "children": [
-            ("Checkbutton.focus", {"side": "left", "sticky": "", "children": [
-                ("PrifusCheck.indicator", {"sticky": ""}),
-            ]}),
+            ("PrifusCheck.indicator", {"side": "left", "sticky": ""}),
         ]}),
     ])
 

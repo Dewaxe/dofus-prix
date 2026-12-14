@@ -6,6 +6,8 @@ from ctypes import wintypes
 WM_NCCALCSIZE = 0x0083
 WM_NCDESTROY = 0x0082
 WM_NCACTIVATE = 0x0086
+DWMWA_BORDER_COLOR = 34
+DWMWA_COLOR_NONE = 0xFFFFFFFE
 SWP_NOSIZE = 0x0001
 SWP_NOMOVE = 0x0002
 SWP_NOZORDER = 0x0004
@@ -168,6 +170,13 @@ def remove_native_caption(window):
 
 def bind_window_rounding(window, *, radius):
     handle = window_handle(window)
+    dwm = ctypes.windll.dwmapi
+    set_attribute = dwm.DwmSetWindowAttribute
+    set_attribute.argtypes = (wintypes.HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD)
+    # Windows 11 can hide the native outline while keeping the resize frame.
+    border = wintypes.COLORREF(DWMWA_COLOR_NONE)
+    set_attribute(handle, DWMWA_BORDER_COLOR, ctypes.byref(border), ctypes.sizeof(border))
+
     user32 = ctypes.windll.user32
     gdi32 = ctypes.windll.gdi32
     create_region = gdi32.CreateRoundRectRgn
@@ -182,7 +191,7 @@ def bind_window_rounding(window, *, radius):
     set_region.argtypes = (wintypes.HWND, wintypes.HRGN, wintypes.BOOL)
     delete_region = gdi32.DeleteObject
     delete_region.argtypes = (wintypes.HGDIOBJ,)
-    get_frame_bounds = ctypes.windll.dwmapi.DwmGetWindowAttribute
+    get_frame_bounds = dwm.DwmGetWindowAttribute
     get_frame_bounds.argtypes = (wintypes.HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD)
     applied_shape = None
 
