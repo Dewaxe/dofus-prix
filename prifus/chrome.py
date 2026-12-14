@@ -28,6 +28,12 @@ class WindowPlacement(ctypes.Structure):
     )
 
 
+def set_app_id(app_id):
+    set_id = ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID
+    set_id.argtypes = (wintypes.LPCWSTR,)
+    set_id(app_id)
+
+
 def window_handle(window):
     ancestor = ctypes.windll.user32.GetAncestor
     ancestor.argtypes = (wintypes.HWND, wintypes.UINT)

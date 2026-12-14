@@ -9,10 +9,12 @@ from queue import Empty, LifoQueue, Queue
 from threading import Thread
 from tkinter import ttk
 
-from . import VERSION
-from .assets import load_icons, round_icon, rounded_image
+from . import APP_NAME, VERSION
+from .assets import APP_ICON, load_icons, round_icon, rounded_image
 from .catalog import fetch_icon, load_catalog, normalize, refresh_catalog
-from .chrome import bind_top_resize, bind_window_drag, remove_native_caption, restore_window_placement, window_placement
+from .chrome import (
+    bind_top_resize, bind_window_drag, remove_native_caption, restore_window_placement, set_app_id, window_placement,
+)
 from .controls import GameButton, InlineDialog, SearchBox, Tabs
 from .model import (
     LOTS, UNKNOWN, Prices, Quote, Recipe, ServerHasPrices, Store, clean_name, format_amount, key, relative_date,
@@ -61,7 +63,7 @@ class App:
         self.catalog_costs = {}
         self.active_tab = None
         self.custom_header = False
-        root.title(f"Dofus Prix {VERSION}")
+        root.title(f"{APP_NAME} {VERSION}")
         root.geometry("1050x780")
         root.minsize(620, 640)
         root.protocol("WM_DELETE_WINDOW", self.close)
@@ -112,8 +114,12 @@ class App:
         self.header.columnconfigure((0, 2), weight=1, uniform="header")
         self.version_label = ttk.Label(self.header, text=VERSION, style="Version.TLabel")
         self.version_label.grid(row=0, column=0, sticky="w")
-        self.app_title = ttk.Label(self.header, text="Dofus Prix", style="Wine.TLabel")
-        self.app_title.grid(row=0, column=1)
+        self.brand = ttk.Frame(self.header, style="Wine.TFrame")
+        self.brand.grid(row=0, column=1)
+        self.app_logo = ttk.Label(self.brand, image=self.ui_icons["prifus"], style="Wine.TLabel")
+        self.app_logo.pack(side="left", padx=(0, 6))
+        self.app_title = ttk.Label(self.brand, text=APP_NAME, style="Wine.TLabel")
+        self.app_title.pack(side="left")
         header_actions = ttk.Frame(self.header, style="Wine.TFrame")
         header_actions.grid(row=0, column=2, sticky="e")
         self.settings_button = GameButton(
@@ -173,7 +179,7 @@ class App:
             return
         self.custom_header = True
         self.window_actions.pack(side="left")
-        bind_window_drag(self.root, self.header, self.version_label, self.app_title)
+        bind_window_drag(self.root, self.header, self.version_label, self.brand, self.app_logo, self.app_title)
         self.top_resize = tk.Frame(self.header, height=5, background=WINE, cursor="sb_v_double_arrow")
         bind_top_resize(self.root, self.top_resize)
         self.root.bind("<Configure>", self.update_maximize_button, add="+")
@@ -870,9 +876,9 @@ class App:
         ttk.Label(content, text="Catalogue", style="Section.TLabel").pack(anchor="w")
         ttk.Label(content, textvariable=self.catalog_status, style="Small.TLabel").pack(anchor="w", pady=(2, 0))
         tk.Frame(content, height=1, background=BORDER).pack(fill="x", pady=(10, 10))
-        ttk.Label(content, text="Comment utiliser Dofus Prix", style="Section.TLabel").pack(anchor="w", pady=(0, 5))
+        ttk.Label(content, text=f"Comment utiliser {APP_NAME}", style="Section.TLabel").pack(anchor="w", pady=(0, 5))
         steps = (
-            "Choisissez votre serveur et placez les fenêtres de Dofus et de Dofus Prix côte à côte.",
+            f"Choisissez votre serveur et placez les fenêtres de Dofus et de {APP_NAME} côte à côte.",
             "Cliquez sur « Démarrer la lecture ». Laissez une infobulle, une recette ou une offre en HDV visible environ deux secondes.",
             "Survolez les ingrédients pour relever leur prix moyen et consultez leurs offres en HDV pour compléter le prix craft.",
             "Double-cliquez sur un objet du catalogue pour ouvrir sa fiche.",
@@ -1131,13 +1137,29 @@ class App:
             self.root.destroy()
 
 
+def data_directory(local_app_data):
+    current = local_app_data / APP_NAME
+    legacy = local_app_data / "Dofus Prix"
+    if not current.exists() and legacy.is_dir():
+        try:
+            legacy.rename(current)
+        except OSError:
+            if not current.exists():
+                # Another instance may still have the history database open.
+                return legacy
+    return current
+
+
 def main():
     if sys.platform != "win32":
-        raise SystemExit("Dofus Prix nécessite Windows 10 ou 11.")
+        raise SystemExit(f"{APP_NAME} nécessite Windows 10 ou 11.")
+    set_app_id("Dewaxe.Prifus")
     root = tk.Tk()
-    path = Path(os.environ["LOCALAPPDATA"]) / "Dofus Prix" / "historique.sqlite3"
+    root.iconbitmap(default=str(APP_ICON))
+    root.iconbitmap(str(APP_ICON))
     try:
-        store = Store(path)
+        data_path = data_directory(Path(os.environ["LOCALAPPDATA"]))
+        store = Store(data_path / "historique.sqlite3")
     except (OSError, sqlite3.Error) as error:
         root.withdraw()
         configure_theme(root)
@@ -1151,7 +1173,7 @@ def main():
         root.destroy()
         return
     try:
-        App(root, store, path.parent)
+        App(root, store, data_path)
         root.mainloop()
     finally:
         store.close()

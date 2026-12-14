@@ -3,10 +3,10 @@ from collections import deque
 from pathlib import Path
 from unittest.mock import Mock
 
-from dofus_prix.app import App
-from dofus_prix.catalog import Catalog, build_catalog
-from dofus_prix.model import Store
-from dofus_prix.scan import Reading, scan_frame
+from prifus.app import App
+from prifus.catalog import Catalog, build_catalog
+from prifus.model import Store
+from prifus.scan import Reading, scan_frame
 
 
 def line(y, *words):

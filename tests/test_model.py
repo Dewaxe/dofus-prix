@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 
-from dofus_prix.model import (
+from prifus.model import (
     Prices, Quote, Recipe, ServerHasPrices, Store, craft_cost, format_amount, parse_amount, purchase, relative_date,
     shared_reading_date, total_quote,
 )

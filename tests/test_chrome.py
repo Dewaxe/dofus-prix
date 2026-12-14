@@ -2,7 +2,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, call, patch
 
-from dofus_prix.chrome import SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, bind_top_resize, bind_window_drag
+from prifus.chrome import SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, bind_top_resize, bind_window_drag
 
 
 MOVE_FLAGS = SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE
@@ -12,15 +12,15 @@ class WindowDragTests(unittest.TestCase):
     def setUp(self):
         self.window = Mock()
         self.window.state.return_value = "normal"
-        rect = patch("dofus_prix.chrome.window_rect")
+        rect = patch("prifus.chrome.window_rect")
         self.addCleanup(rect.stop)
         self.rect = rect.start()
         self.rect.return_value = SimpleNamespace(left=200, top=100)
-        position = patch("dofus_prix.chrome.set_window_pos")
+        position = patch("prifus.chrome.set_window_pos")
         self.addCleanup(position.stop)
         self.position = position.start()
         header, title = Mock(), Mock()
-        with patch("dofus_prix.chrome.window_handle", return_value=42):
+        with patch("prifus.chrome.window_handle", return_value=42):
             bind_window_drag(self.window, header, title)
         self.header = dict(args for args, _ in header.bind.call_args_list)
         self.title = dict(args for args, _ in title.bind.call_args_list)
@@ -59,9 +59,9 @@ class TopResizeTests(unittest.TestCase):
         window.minsize.return_value = (620, 640)
         rect = SimpleNamespace(left=-120, top=100, right=780, bottom=807)
         with (
-            patch("dofus_prix.chrome.window_handle", return_value=42),
-            patch("dofus_prix.chrome.window_rect", return_value=rect),
-            patch("dofus_prix.chrome.set_window_pos") as position,
+            patch("prifus.chrome.window_handle", return_value=42),
+            patch("prifus.chrome.window_rect", return_value=rect),
+            patch("prifus.chrome.set_window_pos") as position,
         ):
             bind_top_resize(window, grip)
             events = dict(args for args, _ in grip.bind.call_args_list)

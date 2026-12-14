@@ -8,6 +8,7 @@ from pathlib import Path
 
 
 ASSETS = Path(__file__).with_name("assets")
+APP_ICON = ASSETS / "icons" / "prifus.ico"
 
 
 @cache
@@ -25,7 +26,7 @@ def load_icons(root):
         name: tk.PhotoImage(master=root, file=ASSETS / "icons" / f"{name}.png")
         for name in (
             "recette", "craft", "kamas", "kamas-compact", "parametres", "lecture",
-            "reduire", "agrandir", "restaurer", "fermer", "recherche",
+            "reduire", "agrandir", "restaurer", "fermer", "recherche", "prifus",
         )
     }
 

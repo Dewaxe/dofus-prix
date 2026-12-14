@@ -1,6 +1,6 @@
-# Dofus Prix
+# Prifus
 
-Dofus Prix 0.07.05 est une application Windows pour comparer le prix d’achat d’un objet dans Dofus 3 avec le coût de sa fabrication.
+Prifus 0.07.06 est une application Windows pour comparer le prix d’achat d’un objet dans Dofus 3 avec le coût de sa fabrication.
 
 ## Comparer les coûts
 
@@ -18,26 +18,32 @@ Le catalogue français de la version stable publiée par [Dofusdude](https://git
 
 Il faut Windows 10 ou 11 et Python 3.10 ou plus récent avec Tcl/Tk. Ajoutez le français (France) et l’option **Reconnaissance optique de caractères** dans les paramètres de langue de Windows si l’OCR français est absent.
 
-Double-cliquez sur **Lancer Dofus Prix.cmd** ou exécutez la commande suivante depuis le dossier du projet.
+Double-cliquez sur **Lancer Prifus.cmd** ou exécutez la commande suivante depuis le dossier du projet.
 
 ```powershell
-py -m dofus_prix
+py -m prifus
+```
+
+Pour ajouter le raccourci **Prifus** et son icône au Bureau Windows, exécutez cette commande depuis le dossier du projet.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File ".\Creer le raccourci Prifus.ps1"
 ```
 
 Au lancement, la fenêtre retrouve la position et les dimensions enregistrées à sa dernière fermeture. Si elle était maximisée, elle s’ouvre maximisée.
 
 ## Relever les prix
 
-1. Placez les fenêtres de Dofus et de Dofus Prix côte à côte. Ouvrez les paramètres avec l’engrenage, choisissez votre serveur enregistré ou ajoutez-le, puis cliquez sur **Démarrer la lecture**.
-2. Affichez une infobulle ou ouvrez le panneau **Recettes**. Le nom et le niveau identifient l’objet dans le catalogue. Le panneau de Dofus Prix affiche la recette et les icônes des ingrédients dès l’identification.
+1. Placez les fenêtres de Dofus et de Prifus côte à côte. Ouvrez les paramètres avec l’engrenage, choisissez votre serveur enregistré ou ajoutez-le, puis cliquez sur **Démarrer la lecture**.
+2. Affichez une infobulle ou ouvrez le panneau **Recettes**. Le nom et le niveau identifient l’objet dans le catalogue. Le panneau de Prifus affiche la recette et les icônes des ingrédients dès l’identification.
 3. Survolez les ingrédients pour relever leur **prix moyen unitaire**, puis consultez leurs offres en HDV pour compléter la comparaison avec les prix par lot. L’objet fabriqué reste affiché pendant la lecture des ingrédients de sa recette. Laissez chaque information visible environ deux secondes pour que deux lectures concordent.
 4. Cliquez sur **Arrêter la lecture** pour mettre fin aux captures. Le **Catalogue** liste en premier les objets déjà lus sur ce serveur, de la lecture la plus récente à la plus ancienne. Les autres objets suivent par ordre alphabétique. Recherchez un objet par son nom, puis double-cliquez sur sa ligne ou appuyez sur Entrée pour ouvrir sa fiche.
 
 Le tutoriel reste disponible dans les paramètres. Ce panneau permet aussi de sélectionner, d'ajouter ou de supprimer un serveur. Lorsqu'il contient des prix, des favoris ou du stock, sa suppression demande une confirmation.
 
-Le prix moyen et chaque offre sont confirmés indépendamment, lorsque deux des trois dernières captures concordent. Lors d'une consultation en HDV, Dofus Prix retient le prix le plus bas lu pour chaque taille de lot disponible. Si le panneau est détecté mais qu'une offre reste illisible, la barre d'état indique que le relevé est en attente. Une ligne **Aucune offre** remplace le prix précédent du lot correspondant lorsqu'elle est lue. Cliquez sur le nom d'un ingrédient pour consulter ses lots et leurs dates de lecture. Les valeurs inconnues s'affichent sous la forme `- - -`.
+Le prix moyen et chaque offre sont confirmés indépendamment, lorsque deux des trois dernières captures concordent. Lors d'une consultation en HDV, Prifus retient le prix le plus bas lu pour chaque taille de lot disponible. Si le panneau est détecté mais qu'une offre reste illisible, la barre d'état indique que le relevé est en attente. Une ligne **Aucune offre** remplace le prix précédent du lot correspondant lorsqu'elle est lue. Cliquez sur le nom d'un ingrédient pour consulter ses lots et leurs dates de lecture. Les valeurs inconnues s'affichent sous la forme `- - -`.
 
-L’application conserve l’historique dans `%LOCALAPPDATA%\Dofus Prix\historique.sqlite3`, le catalogue dans `catalogue.json` et les icônes dans le dossier `icones` du même emplacement. Les captures restent en mémoire pendant l’analyse.
+L’application conserve l’historique dans `%LOCALAPPDATA%\Prifus\historique.sqlite3`, le catalogue dans `catalogue.json` et les icônes dans le dossier `icones` du même emplacement. Le dossier de données de la version précédente est repris automatiquement au lancement. Les captures restent en mémoire pendant l’analyse.
 
 ## Périmètre
 
@@ -45,4 +51,4 @@ L’application observe l’affichage du jeu en lecture seule pendant une sessio
 
 ## Polices
 
-[Montserrat](https://github.com/JulietaUla/Montserrat) et [Open Sans](https://github.com/googlefonts/opensans) sont fournies sous licence SIL Open Font License. Windows les charge uniquement pour le processus de Dofus Prix.
+[Montserrat](https://github.com/JulietaUla/Montserrat) et [Open Sans](https://github.com/googlefonts/opensans) sont fournies sous licence SIL Open Font License. Windows les charge uniquement pour le processus de Prifus.
