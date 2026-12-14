@@ -261,7 +261,8 @@ function Read-Scene($Image) {
             } | Select-Object -First 1
             $buttons = @($words | Where-Object {
                 $_[0] -ieq 'Acheter' -and $_[2] -gt $price[2] -and
-                $_[1] -gt $price[1] -and $_[1] -lt ($price[1] + 11 * $height)
+                $_[1] -gt ($price[1] + $price[3]) -and $_[1] -lt ($price[1] + 11 * $height) -and
+                $_[2] -lt ($price[2] + 38 * $height)
             })
             if ($null -eq $lot) { continue }
             $marketHeadings.Add($lot)
@@ -281,7 +282,17 @@ function Read-Scene($Image) {
             $top = [int]($lot[2] + 1.6 * $height)
             $table = Read-Region $Image $left $top $right $bottom
             if ($null -ne $table) {
-                $markets.Add(@{ lot = @($lot[1], $lot[2]); lines = $table.lines })
+                $market = @{ lot = @($lot[1], $lot[2]); lines = $table.lines }
+                # Behind a short list the crop can contain unrelated game text.
+                # Re-read the visible purchase rows with that area removed.
+                if ($null -ne $last) {
+                    $lastRowBottom = $last[2] + 3 * $height
+                    if ($lastRowBottom -lt $bottom - $height) {
+                        $focused = Read-Region $Image $left $top $right $lastRowBottom
+                        if ($null -ne $focused) { $market.focused = $focused.lines }
+                    }
+                }
+                $markets.Add($market)
             }
         }
 

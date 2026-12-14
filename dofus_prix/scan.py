@@ -196,7 +196,7 @@ def parse_view(view, catalog):
     uncertain = {header for header in headers if header.recipe and not header.item}
     markets = list(market_headers(words))
     tables = {
-        tuple(table["lot"]): [Word(*part) for line in table["lines"] for part in line]
+        tuple(table["lot"]): (table["lines"], table.get("focused", ()))
         for table in view.get("markets", ())
     }
     matched_markets = {}
@@ -238,9 +238,10 @@ def parse_view(view, catalog):
             uncertain.add(header)
             continue
         offers = market_offers(words, lot, price_heading)
-        table = tables.get((lot.x, lot.y))
-        if table:
-            offers = merge_offers(offers, market_offers(table, lot, price_heading))
+        for rows in tables.get((lot.x, lot.y), ()):
+            if rows:
+                table = [Word(*part) for line in rows for part in line]
+                offers = merge_offers(offers, market_offers(table, lot, price_heading))
         if offers:
             results.append(Reading(header.item, offers=offers))
     identified = [header for header in headers if header.item]

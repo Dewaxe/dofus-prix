@@ -63,6 +63,11 @@ class ScanTest(unittest.TestCase):
         self.assertEqual(readings, (Reading(self.catalog.items[1], 125_000, ((1, 1_999_555),)),))
         self.assertFalse(uncertain)
 
+        frame["markets"][0]["focused"] = frame["markets"][0]["lines"]
+        frame["markets"][0]["lines"] = frame["lines"][4:] + [line(398, ("texte", 99))]
+        focused_readings, focused_uncertain = scan_frame(frame, self.catalog)
+        self.assertEqual((focused_readings, focused_uncertain), (readings, uncertain))
+
     def test_reads_item_header_when_ocr_puts_an_icon_before_the_level(self):
         frame = equipment_frame()
         frame["lines"][1].insert(0, ["('C", 34, 77, 25, 20])
