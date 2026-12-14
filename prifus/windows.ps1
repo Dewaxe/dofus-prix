@@ -162,23 +162,22 @@ Add-Type -AssemblyName System.Runtime.WindowsRuntime
 $null = [Windows.Globalization.Language,Windows.Foundation,ContentType=WindowsRuntime]
 $null = [Windows.Media.Ocr.OcrEngine,Windows.Foundation,ContentType=WindowsRuntime]
 $null = [Windows.Media.Ocr.OcrResult,Windows.Foundation,ContentType=WindowsRuntime]
-$null = [Windows.Graphics.Imaging.BitmapDecoder,Windows.Foundation,ContentType=WindowsRuntime]
 $null = [Windows.Graphics.Imaging.SoftwareBitmap,Windows.Foundation,ContentType=WindowsRuntime]
+$null = [Windows.Graphics.Imaging.BitmapPixelFormat,Windows.Foundation,ContentType=WindowsRuntime]
+$null = [Windows.Graphics.Imaging.BitmapAlphaMode,Windows.Foundation,ContentType=WindowsRuntime]
 $asTask = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
     $_.Name -eq 'AsTask' -and $_.IsGenericMethodDefinition -and
     $_.GetParameters().Length -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1'
 } | Select-Object -First 1
-
-function Wait-Result($Operation, [type] $ResultType) {
-    $task = $asTask.MakeGenericMethod($ResultType).Invoke($null, @($Operation))
-    return $task.GetAwaiter().GetResult()
-}
+$ocrTask = $asTask.MakeGenericMethod([Windows.Media.Ocr.OcrResult])
 
 $language = [Windows.Globalization.Language]::new('fr-FR')
 $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage($language)
 if ($null -eq $engine) {
     throw 'Ajoutez la reconnaissance optique de caracteres pour le francais dans les options de langue Windows.'
 }
+
+$pixelBuffer = [byte[]]::new(0)
 
 function Read-Frame($Image, $Left = 0, $Top = 0, $Width = $Image.Width, $Height = $Image.Height) {
     $scaled = $null
@@ -188,38 +187,54 @@ function Read-Frame($Image, $Left = 0, $Top = 0, $Width = $Image.Width, $Height 
         $scaled = [System.Drawing.Bitmap]::new($Image, [int]($Image.Width * $scale), [int]($Image.Height * $scale))
         $Image = $scaled
     }
-    $memory = [System.IO.MemoryStream]::new()
     try {
-        $Image.Save($memory, [System.Drawing.Imaging.ImageFormat]::Bmp)
-        $memory.Position = 0
-        $stream = [System.IO.WindowsRuntimeStreamExtensions]::AsRandomAccessStream($memory)
+        # GDI+ and Windows OCR both accept BGRA pixels, so no image encoding is needed.
+        $rowBytes = $Image.Width * 4
+        $byteCount = $rowBytes * $Image.Height
+        if ($script:pixelBuffer.Length -lt $byteCount) {
+            $script:pixelBuffer = [byte[]]::new($byteCount)
+        }
+        $rectangle = [System.Drawing.Rectangle]::new(0, 0, $Image.Width, $Image.Height)
+        $pixels = $Image.LockBits($rectangle, [System.Drawing.Imaging.ImageLockMode]::ReadOnly,
+            [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
         try {
-            $decoder = Wait-Result ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
-            $bitmap = Wait-Result ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
-            try {
-                $result = Wait-Result ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
-                $xRatio = $Width / $Image.Width
-                $yRatio = $Height / $Image.Height
-                $lines = @(
-                    foreach ($line in $result.Lines) {
-                        ,@(
-                            foreach ($word in $line.Words) {
-                                $bounds = $word.BoundingRect
-                                ,@($word.Text, [int]($Left + $bounds.X * $xRatio), [int]($Top + $bounds.Y * $yRatio),
-                                    [int]($bounds.Width * $xRatio), [int]($bounds.Height * $yRatio))
-                            }
-                        )
-                    }
-                )
-                return @{ lines = $lines }
-            } finally {
-                $bitmap.Dispose()
+            if ($pixels.Stride -eq $rowBytes) {
+                [Runtime.InteropServices.Marshal]::Copy($pixels.Scan0, $pixelBuffer, 0, $byteCount)
+            } else {
+                for ($row = 0; $row -lt $Image.Height; $row++) {
+                    $source = [IntPtr]::Add($pixels.Scan0, $row * $pixels.Stride)
+                    [Runtime.InteropServices.Marshal]::Copy($source, $pixelBuffer, $row * $rowBytes, $rowBytes)
+                }
             }
         } finally {
-            $stream.Dispose()
+            $Image.UnlockBits($pixels)
+        }
+        $buffer = [System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions]::AsBuffer(
+            $pixelBuffer, 0, $byteCount)
+        $bitmap = [Windows.Graphics.Imaging.SoftwareBitmap]::CreateCopyFromBuffer(
+            $buffer, [Windows.Graphics.Imaging.BitmapPixelFormat]::Bgra8, $Image.Width, $Image.Height,
+            [Windows.Graphics.Imaging.BitmapAlphaMode]::Ignore)
+        try {
+            $task = $ocrTask.Invoke($null, @($engine.RecognizeAsync($bitmap)))
+            $result = $task.GetAwaiter().GetResult()
+            $xRatio = $Width / $Image.Width
+            $yRatio = $Height / $Image.Height
+            $lines = @(
+                foreach ($line in $result.Lines) {
+                    ,@(
+                        foreach ($word in $line.Words) {
+                            $bounds = $word.BoundingRect
+                            ,@($word.Text, [int]($Left + $bounds.X * $xRatio), [int]($Top + $bounds.Y * $yRatio),
+                                [int]($bounds.Width * $xRatio), [int]($bounds.Height * $yRatio))
+                        }
+                    )
+                }
+            )
+            return @{ lines = $lines }
+        } finally {
+            $bitmap.Dispose()
         }
     } finally {
-        $memory.Dispose()
         if ($null -ne $scaled) { $scaled.Dispose() }
     }
 }
@@ -248,23 +263,35 @@ function Read-Region($Image, $Left, $Top, $Right, $Bottom) {
 
 function Read-Scene($Image) {
     $result = Read-Frame $Image
-    $words = @(foreach ($line in $result.lines) { foreach ($word in $line) { ,$word } })
+    $prices = [System.Collections.Generic.List[object]]::new()
+    $lots = [System.Collections.Generic.List[object]]::new()
+    $means = [System.Collections.Generic.List[object]]::new()
+    $purchaseWords = [System.Collections.Generic.List[object]]::new()
+    foreach ($line in $result.lines) {
+        foreach ($word in $line) {
+            switch -Regex ($word[0]) {
+                '^Prix$'     { $prices.Add($word) }
+                '^Lot$'      { $lots.Add($word) }
+                '^moyen:?$'  { $means.Add($word) }
+                'achet[e]?'  { $purchaseWords.Add($word) }
+            }
+        }
+    }
     $marketHeadings = [System.Collections.Generic.List[object]]::new()
     $markets = [System.Collections.Generic.List[object]]::new()
     $result.views = @(
-        foreach ($price in $words) {
-            if ($price[0] -ine 'Prix') { continue }
+        foreach ($price in $prices) {
             $height = $price[4]
-            $lot = $words | Where-Object {
-                $_[0] -ieq 'Lot' -and [Math]::Abs($_[2] - $price[2]) -le $_[4] -and
+            $lot = $lots | Where-Object {
+                [Math]::Abs($_[2] - $price[2]) -le $_[4] -and
                 $price[1] -gt ($_[1] + 7 * $_[4]) -and $price[1] -lt ($_[1] + 34 * $_[4])
             } | Select-Object -First 1
-            $buttons = @($words | Where-Object {
+            if ($null -eq $lot) { continue }
+            $buttons = @($purchaseWords | Where-Object {
                 $_[0] -ieq 'Acheter' -and $_[2] -gt $price[2] -and
                 $_[1] -gt ($price[1] + $price[3]) -and $_[1] -lt ($price[1] + 11 * $height) -and
                 $_[2] -lt ($price[2] + 38 * $height)
             })
-            if ($null -eq $lot) { continue }
             $marketHeadings.Add($lot)
             $last = $buttons | Sort-Object -Property { $_[2] } -Descending | Select-Object -First 1
             $height = $lot[4]
@@ -298,11 +325,10 @@ function Read-Scene($Image) {
 
         # A small HDV panel can lose both column titles in the full-window OCR.
         # Locate it from the average label and a purchase button below and to the right.
-        foreach ($label in $words) {
-            if ($label[0] -ine 'Prix') { continue }
+        foreach ($label in $prices) {
             $height = $label[4]
-            $mean = $words | Where-Object {
-                $_[0] -imatch '^moyen:?$' -and [Math]::Abs($_[2] - $label[2]) -le $height -and
+            $mean = $means | Where-Object {
+                [Math]::Abs($_[2] - $label[2]) -le $height -and
                 $_[1] -ge ($label[1] + $label[3] - 1) -and $_[1] -lt ($label[1] + 5 * $height)
             } | Select-Object -First 1
             if ($null -eq $mean) { continue }
@@ -311,8 +337,8 @@ function Read-Scene($Image) {
                 $_[2] -gt ($label[2] + 3 * $height) -and $_[2] -lt ($label[2] + 11 * $height)
             } | Select-Object -First 1
             if ($null -ne $heading) { continue }
-            $buttons = @($words | Where-Object {
-                $_[0] -imatch 'achet[e]?' -and $_[1] -gt ($label[1] + 14 * $height) -and
+            $buttons = @($purchaseWords | Where-Object {
+                $_[1] -gt ($label[1] + 14 * $height) -and
                 $_[1] -lt ($label[1] + 31 * $height) -and $_[2] -gt ($label[2] + 6 * $height) -and
                 $_[2] -lt ($label[2] + 27 * $height)
             })
@@ -352,6 +378,6 @@ while ([GameWindow]::Owner([IntPtr]$Handle) -eq $ProcessId) {
         $result = @{ unavailable = $_.Exception.Message }
     }
     [Console]::WriteLine((ConvertTo-Json -InputObject $result -Depth 9 -Compress))
-    Start-Sleep -Milliseconds ([Math]::Max(100, 850 - $clock.ElapsedMilliseconds))
+    Start-Sleep -Milliseconds ([Math]::Max(100, 500 - $clock.ElapsedMilliseconds))
 }
 throw 'Fenetre Dofus fermee.'

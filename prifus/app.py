@@ -7,6 +7,7 @@ from collections import Counter, deque
 from pathlib import Path
 from queue import Empty, LifoQueue, Queue
 from threading import Thread
+from time import perf_counter
 from tkinter import ttk
 
 from . import APP_NAME, VERSION
@@ -57,10 +58,15 @@ class App:
         self.ingredient_parts = None
         self.favorite_parts = ()
         self.favorite_rows = {}
+        self.favorite_row_context = None
+        self.favorite_tab = None
+        self.favorite_dirty = set()
+        self.favorite_draw_job = None
         self.selected_part = None
         self.favorite_selected_part = None
         self.prices = {}
         self.catalog_costs = {}
+        self.catalog_stale = True
         self.active_tab = None
         self.custom_header = False
         root.title(f"{APP_NAME} {VERSION}")
@@ -209,6 +215,10 @@ class App:
         self.tabs.set_active(label)
         self.active_tab = label
         self.pages[label].pack(fill="both", expand=True)
+        if label == "Favoris":
+            self.queue_favorites()
+        elif label == "Catalogue" and self.catalog_stale:
+            self.refresh_catalog_view()
 
     def build_catalog(self, parent):
         controls = ttk.Frame(parent, style="Surface.TFrame", padding=(12, 9))
@@ -255,10 +265,14 @@ class App:
         self.show_favorite_tab("Liste")
 
     def show_favorite_tab(self, label):
-        for page in self.favorite_pages.values():
-            page.pack_forget()
+        if label == self.favorite_tab:
+            return
+        if self.favorite_tab:
+            self.favorite_pages[self.favorite_tab].pack_forget()
+        self.favorite_tab = label
         self.favorite_tabs.set_active(label)
         self.favorite_pages[label].pack(fill="both", expand=True)
+        self.queue_favorites()
 
     def build_totals(self, parent, headings):
         totals = ttk.Frame(parent, style="Surface.TFrame", padding=(0, 8, 0, 0))
@@ -343,6 +357,7 @@ class App:
                   reverse=True)
         self.catalog_list.set_rows(rows, reset=reset)
         self.catalog_count.set(f"{format_amount(len(rows))} objets" if self.catalog else "Catalogue en cours de chargement")
+        self.catalog_stale = False
 
     def refresh_readings(self):
         server = self.server.get()
@@ -357,7 +372,9 @@ class App:
                 self.seen[item.id] = max(seen, self.seen.get(item.id, ""))
             else:
                 self.legacy_history[name, item_id] = seen
-        self.refresh_catalog_view()
+        self.catalog_stale = True
+        if self.active_tab == "Catalogue":
+            self.refresh_catalog_view()
         self.refresh_favorites()
 
     def server_changed(self, *_):
@@ -518,15 +535,19 @@ class App:
 
     def show_quote(self, label, quote, style, *, empty=UNKNOWN, prefix=""):
         suffix = "Market" if quote.market and quote.value is not None else "Estimate"
-        label.configure(style=f"{style}{suffix}.TLabel")
-        label.show(quote.value, empty=f"{prefix}{empty}", prefix=prefix, date=quote.date)
+        label.show(quote.value, empty=f"{prefix}{empty}", prefix=prefix, date=quote.date,
+                   style=f"{style}{suffix}.TLabel")
 
-    def update_ingredient_table(self, table, parts, select_part):
+    def update_ingredient_table(self, table, parts, select_part, *, deadline=None):
+        table.stock_server = self.server.get()
         if table.parts != parts:
             table.clear()
             table.parts = parts
             table.entries = []
-            for row, (name, item_id, count) in enumerate(parts):
+            table.entry_states = {}
+        if len(table.entries) < len(parts):
+            for row in range(len(table.entries), len(parts)):
+                name, item_id, count = parts[row]
                 identifier = Store.item_key(name, item_id)
                 icon = table.add(ttk.Label(table.body, style="TableRow.TLabel"), row, 0)
                 title = table.add(ttk.Label(table.body, text=name, style="TableRow.TLabel", wraplength=200), row, 1)
@@ -553,21 +574,34 @@ class App:
                 for widget in (price, bulk):
                     widget.bind("<MouseWheel>", table.wheel)
                 trace = owned.trace_add("write", lambda *_args, identifier=identifier, value=owned:
-                                        self.update_stock(identifier, int(value.get() or "0")))
+                                        self.update_stock(identifier, int(value.get() or "0"))
+                                        if table.stock_server == self.server.get() else None)
                 field.bind("<Destroy>", lambda _, value=owned, trace=trace: value.trace_remove("write", trace))
                 table.entries.append((icon, owned, check, field, checkbox, price, bulk))
-        for part, widgets in zip(parts, table.entries):
+                if deadline is not None and perf_counter() >= deadline:
+                    break
+        state = "normal" if table.stock_server else "disabled"
+        for row, (part, widgets) in enumerate(zip(parts, table.entries)):
             name, item_id, count = part
             icon, owned, check, field, checkbox, price, bulk = widgets
-            icon.configure(image=self.icon(self.resolve_item(name, item_id)))
+            image = self.icon(self.resolve_item(name, item_id))
             quantity = self.stock.get(Store.item_key(name, item_id), 0)
-            if int(owned.get() or "0") != quantity or (not owned.get() and table.focus_get() != field):
-                owned.set(str(quantity))
-            state = "normal" if self.server.get() else "disabled"
-            field.configure(state=state)
-            checkbox.configure(state=state)
-            check.set(quantity >= count)
             prices = self.get_prices(name, item_id)
+            row_state = image, quantity, state, prices
+            previous = table.entry_states.get(row)
+            entered = owned.get()
+            if int(entered or "0") != quantity or (not entered and table.focus_get() != field):
+                owned.set(str(quantity))
+            if previous == row_state:
+                continue
+            table.entry_states[row] = row_state
+            if previous is None or previous[0] != image:
+                icon.configure(image=image)
+            if previous is None or previous[2] != state:
+                field.configure(state=state)
+                checkbox.configure(state=state)
+            if previous is None or previous[1] != quantity:
+                check.set(quantity >= count)
             needed = max(0, count - quantity)
             quote = prices.quote(needed)
             self.show_quote(price, quote, "Row")
@@ -588,7 +622,7 @@ class App:
             item = self.resolve_item(self.name, self.item_id)
             _, price, full = self.item_costs(self.name, self.item_id, item)
             self.update_craft_totals(price, full, True)
-        self.update_favorite_recipes()
+        self.refresh_favorites()
 
     def select_ingredient(self, part):
         self.selected_part = None if self.selected_part == part else part
@@ -610,6 +644,10 @@ class App:
             self.favorite_detail_offers.pack_forget()
 
     def show_details(self, frame, prices, part=None):
+        details = part, prices.offers, prices.no_offers_at
+        if getattr(frame, "displayed_details", None) == details:
+            return
+        frame.displayed_details = details
         for child in frame.winfo_children():
             child.destroy()
         if part:
@@ -650,77 +688,122 @@ class App:
         self.refresh_favorites()
 
     def refresh_favorites(self):
-        entries = sorted(self.favorites, key=lambda item_id: (normalize(self.favorites[item_id][0]), item_id))
-        if tuple(entries) != tuple(self.favorite_rows):
+        self.favorite_dirty.update(self.favorite_pages)
+        self.queue_favorites()
+
+    def queue_favorites(self):
+        if (self.active_tab == "Favoris" and self.favorite_tab in self.favorite_dirty
+                and self.favorite_draw_job is None):
+            self.favorite_draw_job = self.root.after_idle(self.draw_favorites)
+
+    def defer_favorite_batch(self):
+        self.favorite_draw_job = self.root.after(40, self.draw_favorites)
+
+    def draw_favorites(self):
+        self.favorite_draw_job = None
+        label = self.favorite_tab
+        if self.active_tab != "Favoris" or label not in self.favorite_dirty:
+            return
+        self.favorite_dirty.remove(label)
+        listing = label == "Liste"
+        server = self.server.get()
+        entries = tuple(sorted(self.favorites, key=lambda item_id: (normalize(self.favorites[item_id][0]), item_id)))
+        # Give Tk time to lay out the rows and process input between batches.
+        deadline = perf_counter() + 0.025
+        if listing and (server, entries) != self.favorite_row_context:
             self.favorite_list.clear()
             self.favorite_rows = {}
+            self.favorite_row_context = server, entries
+        if listing:
             table = self.favorite_list
-            for row, item_id in enumerate(entries):
-                name, _ = self.favorites[item_id]
+            for row in range(len(self.favorite_rows), len(entries)):
+                item_id = entries[row]
                 icon = table.add(ttk.Label(table.body, style="TableRow.TLabel"), row, 0)
                 title = table.add(ttk.Label(table.body, style="TableRow.TLabel", wraplength=165, cursor="hand2"), row, 1)
-                title.bind("<Button-1>", lambda _, name=name, item_id=item_id: self.open_item(name, item_id))
+                title.bind("<Button-1>", lambda _, item_id=item_id:
+                           self.open_item(self.favorites[item_id][0], item_id)
+                           if server == self.server.get() and item_id in self.favorites else None)
                 price = table.add(MoneyLabel(table.body, self.currency), row, 2, "e")
                 craft = table.add(MoneyLabel(table.body, self.currency), row, 3, "e")
                 seen = table.add(ttk.Label(table.body, style="TableSmall.TLabel"), row, 4, "")
                 excluded = tk.BooleanVar(table)
                 checkbox = ttk.Checkbutton(
                     table.body, variable=excluded, style="TableRow.TCheckbutton",
-                    command=lambda item_id=item_id, name=name, value=excluded:
-                    self.set_favorite(item_id, name, value.get()),
+                    command=lambda item_id=item_id, value=excluded:
+                    self.set_favorite(item_id, self.favorites[item_id][0], value.get())
+                    if server == self.server.get() and item_id in self.favorites else None,
                 )
                 table.add(checkbox, row, 5, "")
                 self.favorite_rows[item_id] = (icon, title, price, craft, seen, excluded)
+                if perf_counter() >= deadline:
+                    break
         hdv_prices = []
         counts = Counter()
-        self.favorite_recipes_missing = False
-        for item_id, (icon, title, price, craft, seen, excluded) in self.favorite_rows.items():
+        recipes_missing = False
+        for item_id in entries:
             name, skip = self.favorites[item_id]
             item = self.resolve_item(name, item_id)
             recipe = self.recipe_for(name, item_id, item)
-            output, item_price, full = self.item_costs(name, item_id, item)
-            count = sum(size * lots for size, lots in item_price.lots) or output
-            title.configure(text=f"{name} ×{count}" if count > 1 else name)
-            icon.configure(image=self.icon(item))
-            excluded.set(skip)
-            self.show_quote(price, item_price, "Row")
-            self.show_quote(craft, full, "Row", empty="Incomplet" if recipe is not False else "Sans recette")
-            reading_ids = [item_id, *(part_id for _, part_id, _ in recipe[1])] if recipe else [item_id]
-            seen.reading_date = min((self.seen[part_id] for part_id in reading_ids if part_id in self.seen), default=None)
-            seen.configure(text=relative_date(seen.reading_date))
+            if listing:
+                output, item_price, full = self.item_costs(name, item_id, item)
+                if not skip:
+                    hdv_prices.append(item_price)
+            if listing and item_id in self.favorite_rows:
+                icon, title, price, craft, seen, excluded = self.favorite_rows[item_id]
+                count = sum(size * lots for size, lots in item_price.lots) or output
+                image, caption = self.icon(item), f"{name} ×{count}" if count > 1 else name
+                if getattr(title, "displayed_text", None) != caption:
+                    title.configure(text=caption)
+                    title.displayed_text = caption
+                if getattr(icon, "displayed_image", None) != image:
+                    icon.configure(image=image)
+                    icon.displayed_image = image
+                if excluded.get() != skip:
+                    excluded.set(skip)
+                self.show_quote(price, item_price, "Row")
+                self.show_quote(craft, full, "Row", empty="Incomplet" if recipe is not False else "Sans recette")
+                reading_ids = [item_id, *(part_id for _, part_id, _ in recipe[1])] if recipe else [item_id]
+                reading_date = min((self.seen[part_id] for part_id in reading_ids if part_id in self.seen), default=None)
+                if not hasattr(seen, "reading_date") or seen.reading_date != reading_date:
+                    seen.reading_date = reading_date
+                    seen.configure(text=relative_date(reading_date))
             if skip:
                 continue
-            hdv_prices.append(item_price)
             if recipe:
                 for part, part_id, quantity in recipe[1]:
                     counts[part, part_id] += quantity
             elif recipe is None:
-                self.favorite_recipes_missing = True
+                recipes_missing = True
         self.favorite_parts = tuple(
             (name, item_id, quantity)
             for (name, item_id), quantity in sorted(counts.items(), key=lambda entry: (normalize(entry[0][0]), entry[0][1] or 0))
         )
-        prompt = "Ajoutez des favoris depuis leur fiche." if self.server.get() else "Sélectionnez un serveur."
-        self.favorite_empty.configure(text="" if entries else prompt)
-        self.show_quote(self.favorite_hdv_total, total_quote(hdv_prices), "Card", empty="Incomplet")
-        self.update_favorite_recipes()
-        self.update_favorite_details()
-
-    def update_favorite_recipes(self):
-        self.update_ingredient_table(self.favorite_recipe_list, self.favorite_parts, self.select_favorite_ingredient)
         total = self.ingredients_cost(self.favorite_parts)
         remaining = self.ingredients_cost(self.favorite_parts, remaining=True)
-        if self.favorite_recipes_missing:
+        if recipes_missing:
             total = Quote(date=total.date)
             remaining = Quote(date=remaining.date)
-        for label in (self.favorite_recipe_total, self.favorite_craft_total):
-            self.show_quote(label, total, "Card", empty="Incomplet")
-        for label in (self.favorite_recipe_remaining, self.favorite_craft_remaining):
-            self.show_quote(label, remaining, "Card", empty="Incomplet")
-        self.favorite_recipe_empty.configure(text=(
-            "Au moins une recette est indisponible." if self.favorite_recipes_missing else
-            "" if self.favorite_parts else "Aucun ingrédient à acheter pour les favoris inclus."
-        ))
+        if listing:
+            prompt = "Ajoutez des favoris depuis leur fiche." if server else "Sélectionnez un serveur."
+            self.favorite_empty.configure(text="" if entries else prompt)
+            self.show_quote(self.favorite_hdv_total, total_quote(hdv_prices), "Card", empty="Incomplet")
+            self.show_quote(self.favorite_craft_total, total, "Card", empty="Incomplet")
+            self.show_quote(self.favorite_craft_remaining, remaining, "Card", empty="Incomplet")
+            more_rows = len(self.favorite_rows) < len(entries)
+        else:
+            table = self.favorite_recipe_list
+            self.update_ingredient_table(table, self.favorite_parts, self.select_favorite_ingredient, deadline=deadline)
+            self.show_quote(self.favorite_recipe_total, total, "Card", empty="Incomplet")
+            self.show_quote(self.favorite_recipe_remaining, remaining, "Card", empty="Incomplet")
+            self.favorite_recipe_empty.configure(text=(
+                "Au moins une recette est indisponible." if recipes_missing else
+                "" if self.favorite_parts else "Aucun ingrédient à acheter pour les favoris inclus."
+            ))
+            self.update_favorite_details()
+            more_rows = len(table.entries) < len(self.favorite_parts)
+        if more_rows:
+            self.favorite_dirty.add(label)
+            self.favorite_draw_job = self.root.after_idle(self.defer_favorite_batch)
 
     def refresh_relative_dates(self):
         self.catalog_list.refresh()
@@ -826,8 +909,11 @@ class App:
 
     def apply_icons(self):
         changed = False
-        while not self.icon_results.empty():
-            icon, payload = self.icon_results.get_nowait()
+        for _ in range(6):
+            try:
+                icon, payload = self.icon_results.get_nowait()
+            except Empty:
+                break
             if payload:
                 try:
                     photo = tk.PhotoImage(master=self.root, data=payload)
@@ -1025,38 +1111,53 @@ class App:
             with process.stdout:
                 for line in process.stdout:
                     try:
-                        frames.put(json.loads(line))
+                        frame = json.loads(line)
                     except json.JSONDecodeError:
                         error = line.strip() or error
+                        continue
+                    catalog = self.catalog
+                    try:
+                        analyzed = None if "unavailable" in frame else scan_frame(frame, catalog)
+                    except ValueError as exc:
+                        frames.put((None, None, exc))
+                        return
+                    frames.put((frame, catalog, analyzed))
             process.wait()
-            frames.put({"stopped": error})
+            frames.put(({"stopped": error}, None, None))
 
         def poll():
             if self.reader is not process:
                 return
-            while not frames.empty():
-                frame = frames.get_nowait()
+            try:
+                frame, catalog, analyzed = frames.get_nowait()
+            except Empty:
+                pass
+            else:
+                if frame is None:
+                    self.reader_error(analyzed)
+                    return
                 if "stopped" in frame:
                     self.stop_reader(frame["stopped"])
                     return
                 try:
-                    self.handle_frame(frame, server)
+                    if analyzed is None or catalog is self.catalog:
+                        self.handle_frame(frame, server, analyzed)
                 except (sqlite3.Error, ValueError) as error:
                     self.reader_error(error)
                     return
-            self.root.after(100, poll)
+            self.root.after(35, poll)
 
         Thread(target=collect, daemon=True).start()
-        self.root.after(100, poll)
+        self.root.after(35, poll)
 
-    def handle_frame(self, frame, server):
+    def handle_frame(self, frame, server, analyzed=None):
         if "unavailable" in frame:
             self.previous_frames.clear()
             self.confirmed_frame.clear()
             self.market_session.clear()
             self.status.set(frame["unavailable"])
             return
-        readings, uncertain = scan_frame(frame, self.catalog)
+        readings, uncertain = scan_frame(frame, self.catalog) if analyzed is None else analyzed
         parts = [part for reading in readings for part in reading_parts(reading)]
         current = set(parts)
         previous = set().union(*self.previous_frames)

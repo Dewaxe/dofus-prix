@@ -39,16 +39,25 @@ class MoneyLabel(ttk.Label):
         super().__init__(parent, compound="right", **options)
         self.symbol = symbol
         self.hint = ReadingHint(self, hint_caption)
+        self.displayed_amount = None
 
-    def show(self, amount, *, prefix="", empty=UNKNOWN, signed=False, date=None):
+    def show(self, amount, *, prefix="", empty=UNKNOWN, signed=False, date=None, style=None):
         if self.hint.date != date:
             self.hint.hide()
-        self.hint.date = date
+            self.hint.date = date
+        display = amount, prefix, empty, signed, style
+        if self.displayed_amount == display:
+            return
         if amount is None:
-            self.configure(text=empty, image="")
+            text, image = empty, ""
         else:
             sign = "+" if signed and amount > 0 else ""
-            self.configure(text=f"{prefix}{sign}{format_amount(amount)}\u2009", image=self.symbol)
+            text, image = f"{prefix}{sign}{format_amount(amount)}\u2009", self.symbol
+        if style is None:
+            self.configure(text=text, image=image)
+        else:
+            self.configure(text=text, image=image, style=style)
+        self.displayed_amount = display
 
 
 @dataclass(frozen=True)
@@ -72,8 +81,10 @@ class TableScrollbar(tk.Canvas):
         self.bind("<B1-Motion>", self.drag_thumb)
 
     def set(self, first, last):
-        self.first, self.last = float(first), float(last)
-        self.draw()
+        limits = float(first), float(last)
+        if (self.first, self.last) != limits:
+            self.first, self.last = limits
+            self.draw()
 
     def thumb(self):
         space = max(0, self.winfo_height() - self.top - 3)
