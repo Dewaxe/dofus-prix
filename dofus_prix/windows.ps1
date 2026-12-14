@@ -230,19 +230,20 @@ function Read-Scene($Image) {
             $height = $lot[4]
             $price = $words | Where-Object {
                 $_[0] -ieq 'Prix' -and [Math]::Abs($_[2] - $lot[2]) -le $height -and
-                $_[1] -gt ($lot[1] + 8 * $height) -and $_[1] -lt ($lot[1] + 27 * $height)
+                $_[1] -gt ($lot[1] + 7 * $height) -and $_[1] -lt ($lot[1] + 34 * $height)
             } | Select-Object -First 1
             if ($null -eq $price) { continue }
             $buttons = @($words | Where-Object {
                 $_[0] -ieq 'Acheter' -and $_[2] -gt $lot[2] -and
                 $_[1] -gt $price[1] -and $_[1] -lt ($price[1] + 11 * $height)
             })
-            if ($buttons.Count -eq 0) { continue }
             $last = $buttons | Sort-Object -Property { $_[2] } -Descending | Select-Object -First 1
             $left = [Math]::Max(0, $lot[1] - 8 * $height)
             $top = [Math]::Max(0, $lot[2] - 19 * $height)
-            $right = [Math]::Min($Image.Width, $last[1] + $last[3] + 4 * $height)
-            $bottom = [Math]::Min($Image.Height, $last[2] + 3 * $height)
+            $right = [Math]::Min($Image.Width, $price[1] + 19 * $height)
+            $bottom = $lot[2] + 19 * $height
+            if ($null -ne $last) { $bottom = [Math]::Max($bottom, $last[2] + 3 * $height) }
+            $bottom = [Math]::Min($Image.Height, $bottom)
             $width = $right - $left
             $rows = $bottom - $top
             $scale = [Math]::Min(3.0, 3600.0 / [Math]::Max($width, $rows))

@@ -52,7 +52,7 @@ def amount(words):
         token = word.text
         if token in {":", "•"} and not digits:
             continue
-        number = re.fullmatch(r"([0-9][0-9.,\u202f\u00a0]*)([Kk*¥₭€]?)", token)
+        number = re.fullmatch(r"([0-9][0-9., \u202f\u00a0]*)([Kk*¥₭€]?)", token)
         if not number:
             break
         digits.append(number[1])
@@ -122,26 +122,42 @@ def market_headers(words):
     for lot in words:
         if normalize(lot.text) != "lot":
             continue
-        for price in band(words, lot, lot.x + lot.height * 8, lot.x + lot.height * 27):
+        for price in band(words, lot, lot.x + lot.height * 7, lot.x + lot.height * 34):
             if normalize(price.text) == "prix":
-                buttons = [
-                    word for word in words if normalize(word.text) == "acheter"
-                    and lot.center + lot.height < word.center
-                    and price.x < word.x < price.x + lot.height * 11
-                ]
-                if buttons:
-                    yield lot, price, buttons
+                yield lot, price
 
 
-def market_offers(words, lot, buttons):
+def market_offers(words, lot, price_heading):
     offers = {}
-    split = lot.x + 7 * lot.height
-    for button in buttons:
-        same_row = band(words, button, lot.x - 1.5 * lot.height, button.x - lot.height * .35)
-        size = amount(word for word in same_row if word.x < split)
-        price = amount(word for word in same_row if word.x >= split)
-        if size in LOTS and price is not None:
-            offers[size] = min(price, offers.get(size, price))
+    split = lot.x + 6 * lot.height
+    for anchor in words:
+        if not (lot.x - 1.5 * lot.height <= anchor.x < split
+                and lot.center + lot.height < anchor.center < lot.center + 38 * lot.height
+                and re.match(r"[0-9]", anchor.text)):
+            continue
+        quantity_words = band(words, anchor, lot.x - 1.5 * lot.height, split)
+        size = amount(quantity_words)
+        if size not in LOTS:
+            continue
+        cells = band(words, anchor, split, price_heading.x + 19 * lot.height)
+        if not cells:
+            continue
+        if re.search(r"\baucune offre\b", normalize(" ".join(word.text for word in cells))):
+            offers.setdefault(size, None)
+            continue
+        # A clipped or unreadable button can leave the price intact. Require
+        # the numeric group to end in the region of the right-aligned prices.
+        digits = []
+        for word in cells:
+            if not re.match(r"[0-9]", word.text):
+                break
+            digits.append(word)
+        if not digits or digits[-1].right < price_heading.x - 3 * lot.height:
+            continue
+        price = amount(digits)
+        if price is not None:
+            previous = offers.get(size)
+            offers[size] = price if previous is None else min(price, previous)
     return tuple(sorted(offers.items()))
 
 
@@ -185,8 +201,8 @@ def parse_view(view, catalog):
         average = amount(band(words, label, end.right - 1, end.right + 11 * label.height))
         offers = ()
         if markets_below:
-            lot, _, buttons = markets_below[0]
-            offers = market_offers(words, lot, buttons)
+            lot, price_heading = markets_below[0]
+            offers = market_offers(words, lot, price_heading)
         results.append(Reading(header.item, average, offers))
     return results, uncertain
 
@@ -203,7 +219,9 @@ def scan_frame(frame, catalog):
             if previous and not entry.recipe:
                 average = entry.average if entry.average is not None else previous.average
                 offers = dict(previous.offers)
-                offers.update(entry.offers)
+                for size, price in entry.offers:
+                    if price is not None or size not in offers:
+                        offers[size] = price
                 entry = Reading(entry.item, average, tuple(sorted(offers.items())))
             ordered[index] = entry
     for result in ordered.values():

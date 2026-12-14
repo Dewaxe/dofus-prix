@@ -3,16 +3,44 @@ from dataclasses import dataclass
 from tkinter import font, ttk
 
 from .controls import rounded_box
-from .model import UNKNOWN, format_amount
-from .theme import BORDER, DIM, GOLD, MUTED, SELECTED, SUNKEN, TEXT
+from .model import UNKNOWN, format_amount, relative_date
+from .theme import BORDER, DIM, GOLD, MUTED, SELECTED, SUNKEN, SURFACE, TEXT
+
+
+class ReadingHint:
+    def __init__(self, widget):
+        self.date = None
+        self.popup = None
+        widget.bind("<Enter>", self.show)
+        widget.bind("<Leave>", self.hide)
+        widget.bind("<Unmap>", self.hide)
+        widget.bind("<Destroy>", self.hide)
+
+    def show(self, event):
+        self.hide()
+        widget = event.widget
+        self.popup = tk.Toplevel(widget)
+        self.popup.overrideredirect(True)
+        self.popup.geometry(f"+{widget.winfo_rootx()}+{widget.winfo_rooty() + widget.winfo_height() + 4}")
+        tk.Label(self.popup, text=relative_date(self.date), background="#000000",
+                 foreground="#ffffff", padx=8, pady=4).pack()
+
+    def hide(self, _event=None):
+        if self.popup:
+            self.popup.destroy()
+            self.popup = None
 
 
 class MoneyLabel(ttk.Label):
     def __init__(self, parent, symbol, **options):
         super().__init__(parent, compound="right", **options)
         self.symbol = symbol
+        self.hint = ReadingHint(self)
 
-    def show(self, amount, *, prefix="", empty=UNKNOWN, signed=False):
+    def show(self, amount, *, prefix="", empty=UNKNOWN, signed=False, date=None):
+        if self.hint.date != date:
+            self.hint.hide()
+        self.hint.date = date
         if amount is None:
             self.configure(text=empty, image="")
         else:
@@ -26,6 +54,44 @@ class Amount:
     note: str = ""
     empty: str = UNKNOWN
     market: bool = False
+    date: str | None = None
+
+
+class ScrollTable(ttk.Frame):
+    def __init__(self, parent, headings, *, stretch=1):
+        super().__init__(parent, style="Surface.TFrame")
+        self.canvas = tk.Canvas(self, background=SURFACE, highlightthickness=0, height=48)
+        scrollbar = ttk.Scrollbar(self, orient="vertical", command=self.canvas.yview)
+        self.canvas.configure(yscrollcommand=scrollbar.set)
+        scrollbar.pack(side="right", fill="y")
+        self.canvas.pack(side="left", fill="both", expand=True)
+        self.body = ttk.Frame(self.canvas, style="Surface.TFrame")
+        content = self.canvas.create_window(0, 0, window=self.body, anchor="nw")
+        self.canvas.bind("<Configure>", lambda event: self.canvas.itemconfigure(content, width=event.width))
+        self.body.bind("<Configure>", lambda _: self.canvas.configure(scrollregion=self.canvas.bbox(content)))
+        self.body.columnconfigure(stretch, weight=1)
+        self.rows = []
+        for column, heading in enumerate(headings):
+            ttk.Label(self.body, text=heading, style="Small.TLabel").grid(
+                row=0, column=column, sticky="w", padx=5, pady=(0, 4),
+            )
+        self.canvas.bind("<MouseWheel>", self.wheel)
+
+    def add(self, widget, row, column, sticky="w"):
+        widget.grid(row=row + 1, column=column, sticky=sticky, padx=5, pady=3)
+        widget.bind("<MouseWheel>", self.wheel, add="+")
+        self.rows.append(widget)
+        return widget
+
+    def clear(self):
+        for widget in self.rows:
+            widget.destroy()
+        self.rows.clear()
+        self.canvas.yview_moveto(0)
+
+    def wheel(self, event):
+        self.canvas.yview_scroll(-int(event.delta / 120), "units")
+        return "break"
 
 
 @dataclass(frozen=True)
@@ -52,6 +118,7 @@ class RowList(ttk.Frame):
         self.hover = None
         self.pointer = None
         self.badge_regions = []
+        self.price_regions = []
         self.offset = 0
         self.pending = False
         self.drag_origin = 0
@@ -205,6 +272,7 @@ class RowList(ttk.Frame):
         canvas = self.canvas
         canvas.delete("all")
         self.badge_regions.clear()
+        self.price_regions.clear()
         self.track.delete("all")
         self.offset = max(0, min(self.offset, self.max_offset()))
         width = canvas.winfo_width()
@@ -229,10 +297,11 @@ class RowList(ttk.Frame):
             for index, (caption, badge) in enumerate(reversed(row.badges)):
                 x = name_limit - 16 - 25 * index
                 canvas.create_image(x, center, image=badge)
-                self.badge_regions.append((x - 11, x + 11, center - 11, center + 11, caption))
-            for value, edge in zip(row.cells, reversed(edges[:-1])):
+                self.badge_regions.append((x - 11, x + 11, center - 11, center + 11, caption, False))
+            for value, edge, left in zip(row.cells, reversed(edges[:-1]), reversed(edges[1:])):
                 if isinstance(value, Amount):
                     self.draw_amount(value, edge, center)
+                    self.price_regions.append((left, edge, y, y + self.row_height - 5, value.date, True))
                 else:
                     canvas.create_text(edge, center, text=value, anchor="e", fill=MUTED, font=self.small_font)
             y += self.row_height
@@ -241,8 +310,7 @@ class RowList(ttk.Frame):
         canvas.create_text(13, self.header_height // 2, text=self.name_heading, anchor="w",
                            fill=MUTED, font=self.small_font)
         for (label, _), edge in zip(self.columns, reversed(edges[:-1])):
-            color = GOLD if label == "Prix HDV" else MUTED
-            canvas.create_text(edge, self.header_height // 2, text=label, anchor="e", fill=color, font=self.small_font)
+            canvas.create_text(edge, self.header_height // 2, text=label, anchor="e", fill=MUTED, font=self.small_font)
         canvas.create_line(2, self.header_height - 1, width - 3, self.header_height - 1, fill=BORDER)
         if self.max_offset():
             top, size, _ = self.thumb()
@@ -259,8 +327,9 @@ class RowList(ttk.Frame):
         x, y = self.pointer
         if y < self.header_height:
             return
-        for left, right, top, bottom, caption in self.badge_regions:
+        for left, right, top, bottom, value, is_price in (*self.badge_regions, *self.price_regions):
             if left <= x <= right and top <= y <= bottom:
+                caption = relative_date(value) if is_price else value
                 width = self.body_font.measure(caption) + 18
                 anchor = min(max((left + right - width) / 2, 1), canvas.winfo_width() - width - 1)
                 height = self.body_font.metrics("linespace") + 12
@@ -279,6 +348,7 @@ class RowList(ttk.Frame):
         width = self.symbol.width()
         canvas.create_image(edge - width / 2, baseline + 1, image=self.symbol)
         canvas.create_text(edge - width - 3, baseline, text=format_amount(amount.value), anchor="e",
-                           fill=GOLD if amount.market else MUTED, font=self.market_font if amount.market else self.price_font)
+                           fill=GOLD if amount.market else "#b7b7b7",
+                           font=self.market_font if amount.market else self.price_font)
         if amount.note:
             canvas.create_text(edge, y + 9, text=amount.note, anchor="e", fill=MUTED, font=self.small_font)

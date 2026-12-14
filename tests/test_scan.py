@@ -40,6 +40,19 @@ class ScanTest(unittest.TestCase):
         self.assertEqual(result, (Reading(self.catalog.items[1], 125_000, ((1, 5900), (10, 50_000))),))
         self.assertFalse(uncertain)
 
+    def test_reads_price_without_buy_button_and_records_unavailable_lots(self):
+        frame = equipment_frame()
+        frame["lines"] = frame["lines"][:4] + [
+            line(254, ("1", 99)),
+            line(254, ("465", 266), ("391*", 300)),
+            line(300, ("10", 99), ("Aucune", 354), ("offre", 417)),
+            line(346, ("100", 96), ("Aucune", 354), ("offre", 417)),
+            line(392, ("1", 91), ("000", 103), ("Aucune", 354), ("offre", 417)),
+        ]
+        readings, uncertain = scan_frame(frame, self.catalog)
+        self.assertEqual(readings[0].offers, ((1, 465391), (10, None), (100, None), (1000, None)))
+        self.assertFalse(uncertain)
+
     def test_uncertain_header_does_not_get_a_price(self):
         frame = equipment_frame()
         frame["lines"][0] = line(60, ("Anneau", 100), ("inconnu", 151))

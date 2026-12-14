@@ -50,6 +50,39 @@ def format_amount(value):
     return value.replace(",", "\u202f").replace(".", ",")
 
 
+def relative_date(value, now=None):
+    if not value:
+        return "Aucune lecture"
+    reading = datetime.fromisoformat(value).astimezone(timezone.utc)
+    minutes = max(0, int(((now or datetime.now(timezone.utc)) - reading).total_seconds() // 60))
+    hours = minutes // 60
+    if hours < 1:
+        return f"Il y a {minutes}min"
+    if hours < 24:
+        return f"Il y a {hours}h"
+    if hours < 48:
+        return f"Il y a 1j {hours - 24}h"
+    return f"Il y a {hours // 24}j"
+
+
+@dataclass(frozen=True)
+class Quote:
+    value: int | Decimal | None = None
+    market: bool = False
+    date: str | None = None
+    lots: tuple = ()
+
+
+def total_quote(quotes):
+    quotes = tuple(quotes)
+    dates = [quote.date for quote in quotes if quote.date]
+    return Quote(
+        None if any(quote.value is None for quote in quotes) else sum(quote.value for quote in quotes),
+        any(quote.market for quote in quotes) and all(quote.market or quote.value == 0 for quote in quotes),
+        max(dates, default=None),
+    )
+
+
 @dataclass(frozen=True)
 class Prices:
     average: int | None = None
@@ -58,13 +91,34 @@ class Prices:
     offers: dict[int, tuple[int, str]] | None = None
     no_offers_at: str | None = None
 
+    def available(self):
+        return {size: (price, date) for size, (price, date) in (self.offers or {}).items() if price is not None}
+
+    def unit_offer(self):
+        return min(
+            ((Decimal(price) / size, date) for size, (price, date) in self.available().items()),
+            default=(None, None),
+        )
+
     def estimated(self, quantity):
         if self.average is not None:
             return Decimal(self.average) * quantity / self.average_quantity
         return None
 
     def buy(self, quantity):
-        return purchase({size: price for size, (price, _) in (self.offers or {}).items()}, quantity)
+        return purchase({size: price for size, (price, _) in self.available().items()}, quantity)
+
+    def quote(self, quantity):
+        if quantity == 0:
+            return Quote(0)
+        offers = self.available()
+        if offers:
+            lots = purchase_lots({size: price for size, (price, _) in offers.items()}, quantity)
+            return Quote(
+                sum(offers[size][0] * count for size, count in lots), True,
+                max(offers[size][1] for size, _ in lots), lots,
+            )
+        return Quote(self.estimated(quantity), date=self.average_at)
 
 
 @dataclass(frozen=True)
@@ -74,20 +128,27 @@ class Recipe:
 
 
 def purchase(offers, quantity):
-    """Return the cheapest observed-price mix covering quantity, then its actual size."""
     if not offers:
         return None
-    available = tuple(offers.items())
-    costs = [(0, 0)]
-    for needed in range(1, quantity + 1):
-        best = None
-        for size, price in available:
-            previous_price, previous_size = costs[max(0, needed - size)]
-            candidate = (previous_price + price, previous_size + size)
-            if best is None or candidate < best:
-                best = candidate
-        costs.append(best)
-    return costs[quantity]
+    lots = purchase_lots(offers, quantity)
+    return sum(offers[size] * count for size, count in lots), sum(size * count for size, count in lots)
+
+
+def purchase_lots(offers, quantity):
+    """Minimize quantity bought, then price, for the divisible HDV lot sizes."""
+    smallest = min(offers)
+    remaining = ((quantity + smallest - 1) // smallest) * smallest
+    economical = []
+    for size, price in sorted(offers.items()):
+        # Every larger lot can be replaced exactly by lots of the best smaller size.
+        if not economical or price <= offers[economical[-1]] * (size // economical[-1]):
+            economical.append(size)
+    lots = []
+    for size in reversed(economical):
+        count, remaining = divmod(remaining, size)
+        if count:
+            lots.append((size, count))
+    return tuple(lots)
 
 
 @dataclass(frozen=True)
@@ -157,6 +218,42 @@ class Store:
         self.db.execute("""
             CREATE TABLE IF NOT EXISTS preferences (name TEXT PRIMARY KEY, value TEXT)
         """)
+        self.db.execute("""
+            CREATE TABLE IF NOT EXISTS favorites (
+                server_key TEXT, item_id INTEGER, name TEXT, excluded INTEGER NOT NULL,
+                PRIMARY KEY (server_key, item_id)
+            )
+        """)
+        self.db.execute("""
+            CREATE TABLE IF NOT EXISTS inventory (
+                server_key TEXT, item_key TEXT, owned INTEGER NOT NULL, PRIMARY KEY (server_key, item_key)
+            )
+        """)
+
+    def favorites(self, server):
+        return {item_id: (name, bool(excluded)) for item_id, name, excluded in self.db.execute(
+            "SELECT item_id, name, excluded FROM favorites WHERE server_key = ? ORDER BY name, item_id",
+            (key(server),),
+        )}
+
+    def set_favorite(self, server, item_id, name, excluded):
+        with self.db:
+            if excluded is None:
+                self.db.execute("DELETE FROM favorites WHERE server_key = ? AND item_id = ?", (key(server), item_id))
+            else:
+                self.db.execute(
+                    "INSERT OR REPLACE INTO favorites VALUES (?, ?, ?, ?)", (key(server), item_id, name, excluded),
+                )
+
+    def inventory(self, server):
+        return dict(self.db.execute("SELECT item_key, owned FROM inventory WHERE server_key = ?", (key(server),)))
+
+    def set_owned(self, server, item_key, owned):
+        with self.db:
+            if owned:
+                self.db.execute("INSERT OR REPLACE INTO inventory VALUES (?, ?, ?)", (key(server), item_key, owned))
+            else:
+                self.db.execute("DELETE FROM inventory WHERE server_key = ? AND item_key = ?", (key(server), item_key))
 
     def close(self):
         self.db.close()
@@ -208,13 +305,17 @@ class Store:
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
             has_prices = self.db.execute("""
-                SELECT 1 FROM items
-                WHERE server_key = ? AND (average IS NOT NULL OR offers NOT IN ('{}', 'null'))
+                SELECT 1 FROM items WHERE server_key = ?
+                    AND (average IS NOT NULL OR offers NOT IN ('{}', 'null'))
+                UNION ALL SELECT 1 FROM favorites WHERE server_key = ?
+                UNION ALL SELECT 1 FROM inventory WHERE server_key = ?
                 LIMIT 1
-            """, (identifier,)).fetchone()
+            """, (identifier,) * 3).fetchone()
             if has_prices and not confirmed:
                 raise ServerHasPrices(name)
             self.db.execute("DELETE FROM items WHERE server_key = ?", (identifier,))
+            self.db.execute("DELETE FROM favorites WHERE server_key = ?", (identifier,))
+            self.db.execute("DELETE FROM inventory WHERE server_key = ?", (identifier,))
             self.db.execute("DELETE FROM servers WHERE server_key = ?", (identifier,))
             active = self.db.execute("SELECT value FROM preferences WHERE name = 'server'").fetchone()
             if active and key(active[0]) == identifier:

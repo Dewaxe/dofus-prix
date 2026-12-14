@@ -1,9 +1,13 @@
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 
-from dofus_prix.model import Recipe, ServerHasPrices, Store, craft_cost, format_amount, parse_amount, purchase, shared_reading_date
+from dofus_prix.model import (
+    Prices, Quote, Recipe, ServerHasPrices, Store, craft_cost, format_amount, parse_amount, purchase, relative_date,
+    shared_reading_date, total_quote,
+)
 
 
 class PricesTest(unittest.TestCase):
@@ -38,10 +42,27 @@ class PricesTest(unittest.TestCase):
 
     def test_purchase_uses_indivisible_lots_and_compares_combinations(self):
         self.assertEqual(purchase({1: 9, 10: 30, 100: 62}, 11), (39, 11))
-        self.assertEqual(purchase({1: 9, 10: 30, 100: 62}, 21), (62, 100))
+        self.assertEqual(purchase({1: 9, 10: 30, 100: 62}, 21), (69, 21))
         self.assertEqual(purchase({10: 30}, 11), (60, 20))
         self.assertEqual(purchase({1: 3, 10: 30}, 2), (6, 2))
         self.assertIsNone(purchase({}, 1))
+
+    def test_exact_purchase_and_cheapest_unit_offer_are_independent(self):
+        date = "2026-12-14T11:00:00+00:00"
+        prices = Prices(8, offers={1: (9, date), 10: (30, date), 100: (62, date), 1000: (None, date)})
+        self.assertEqual(prices.quote(12), Quote(48, True, date, ((10, 1), (1, 2))))
+        self.assertEqual(prices.unit_offer(), (Decimal("0.62"), date))
+        self.assertEqual(prices.quote(0), Quote(0))
+        self.assertEqual(Prices(8, offers={1: (None, date)}).quote(12).value, 96)
+        self.assertIsNone(total_quote([prices.quote(12), Prices().quote(2)]).value)
+        self.assertEqual(total_quote([prices.quote(12), Prices(8).quote(2)]), Quote(64, False, date))
+
+    def test_relative_dates_at_boundaries(self):
+        now = datetime(2026, 12, 14, tzinfo=timezone.utc)
+        for minutes, expected in ((0, "0min"), (59, "59min"), (60, "1h"), (1439, "23h"),
+                                  (1440, "1j 0h"), (2879, "1j 23h"), (2880, "2j")):
+            with self.subTest(minutes=minutes):
+                self.assertEqual(relative_date((now - timedelta(minutes=minutes)).isoformat(), now), f"Il y a {expected}")
 
 
 class StoreTest(unittest.TestCase):
@@ -55,7 +76,7 @@ class StoreTest(unittest.TestCase):
         self.store.save_reading("Orukam", "Laine", 250, 1, {1: 100})
         prices = self.store.prices("imagiro", "Laine")
         self.assertEqual(prices.estimated(3), Decimal(45))
-        self.assertEqual(prices.buy(5), (90, 10))
+        self.assertEqual(prices.buy(5), (110, 5))
         self.assertEqual(prices.buy(1), (22, 1))
         self.assertEqual(self.store.prices("orukam", "Laine").buy(1), (100, 1))
 
@@ -68,6 +89,30 @@ class StoreTest(unittest.TestCase):
         self.assertEqual(prices.estimated(1), Decimal(170))
         self.assertEqual(prices.no_offers_at, now)
         self.assertEqual(prices.offers, {})
+
+    def test_no_offer_updates_only_the_lot_read(self):
+        before = "2026-01-01T00:00:00+00:00"
+        now = "2026-01-02T00:00:00+00:00"
+        self.store.save_reading("Imagiro", "Laine", 170, 1, {1: 2, 10: 11}, before)
+        self.store.save_reading("Imagiro", "Laine", None, 1, {10: None, 100: None}, now)
+        self.store.save_reading("Imagiro", "Laine", None, 1, {10: 7}, before)
+        self.assertEqual(self.store.prices("Imagiro", "Laine").offers, {
+            1: (2, before), 10: (None, now), 100: (None, now),
+        })
+
+    def test_favorites_and_inventory_are_scoped_to_the_server(self):
+        self.store.set_active_server("Imagiro", added=("Orukam",))
+        self.store.set_favorite("Imagiro", 10, "Laine", True)
+        self.store.set_owned("Imagiro", "id:10", 12)
+        self.assertEqual(self.store.favorites("imagiro"), {10: ("Laine", True)})
+        self.assertEqual(self.store.inventory("imagiro"), {"id:10": 12})
+        self.assertEqual(self.store.favorites("Orukam"), {})
+        self.assertEqual(self.store.inventory("Orukam"), {})
+        with self.assertRaises(ServerHasPrices):
+            self.store.delete_server("Imagiro")
+        self.store.delete_server("Imagiro", confirmed=True)
+        self.assertEqual(self.store.favorites("Imagiro"), {})
+        self.assertEqual(self.store.inventory("Imagiro"), {})
 
     def test_migration_preserves_existing_prices_and_distinguishes_item_ids(self):
         self.store.save_reading("Imagiro", "Anneau", 170, 1, {1: 200})
