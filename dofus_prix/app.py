@@ -4,7 +4,6 @@ import sqlite3
 import sys
 import tkinter as tk
 from collections import Counter
-from math import ceil
 from pathlib import Path
 from queue import Empty, LifoQueue, Queue
 from threading import Thread
@@ -21,7 +20,7 @@ from .model import (
 )
 from .scan import scan_frame
 from .theme import BORDER, RAISED, SURFACE, WINE, WINE_EDGE, configure_theme, dark_caption, dialog_shell, show_dialog
-from .widgets import Amount, MoneyLabel, ReadingHint, Row, RowList, ScrollTable
+from .widgets import Amount, MoneyLabel, Row, RowList, ScrollTable
 from .windows import game_windows, watch
 
 
@@ -233,11 +232,15 @@ class App:
             listing, ("", "Objet", "Prix", "Prix du craft", "Dernière lecture", "Exclure"),
         )
         self.favorite_list.pack(fill="both", expand=True)
-        self.favorite_summary = self.build_totals(listing, ("Total HDV", "Total craft"))
+        self.favorite_hdv_total, self.favorite_craft_total, self.favorite_craft_remaining = self.build_totals(
+            listing, ("Total HDV", "Total craft", "Total restant"),
+        )
         recipes = self.favorite_pages["Recettes"]
         self.favorite_recipe_list = self.build_ingredient_table(recipes)
         self.favorite_recipe_list.pack(fill="both", expand=True)
-        self.favorite_recipe_total, = self.build_totals(recipes, ("Total à acheter",))
+        self.favorite_recipe_total, self.favorite_recipe_remaining = self.build_totals(
+            recipes, ("Total à acheter", "Total restant"),
+        )
         self.favorite_detail_offers = ttk.Frame(recipes, style="Inset.TFrame", padding=(10, 6))
         self.favorite_empty = ttk.Label(listing, style="SurfaceMuted.TLabel")
         self.favorite_empty.pack(side="bottom", anchor="w", pady=6)
@@ -540,21 +543,16 @@ class App:
                 table.add(prices, row, 5, "e")
                 price = MoneyLabel(prices, self.currency)
                 price.pack(anchor="e")
-                note = ttk.Frame(prices, style="TableRow.TFrame")
-                unit_price = MoneyLabel(note, self.currency, style="TableSmall.TLabel")
-                unit_price.pack(side="left")
-                suffix = ttk.Label(note, text="moyen", style="TableSmall.TLabel", padding=(3, 0, 0, 0))
-                suffix.pack(side="left")
-                note_hint = ReadingHint(suffix)
-                for widget in (price, unit_price, suffix):
+                bulk = MoneyLabel(prices, self.currency, hint_caption="Meilleur prix", style="TableSmall.TLabel")
+                for widget in (price, bulk):
                     widget.bind("<MouseWheel>", table.wheel)
                 trace = owned.trace_add("write", lambda *_args, identifier=identifier, value=owned:
                                         self.update_stock(identifier, int(value.get() or "0")))
                 field.bind("<Destroy>", lambda _, value=owned, trace=trace: value.trace_remove("write", trace))
-                table.entries.append((icon, owned, check, field, checkbox, price, note, unit_price, note_hint))
+                table.entries.append((icon, owned, check, field, checkbox, price, bulk))
         for part, widgets in zip(parts, table.entries):
             name, item_id, count = part
-            icon, owned, check, field, checkbox, price, note, unit_price, note_hint = widgets
+            icon, owned, check, field, checkbox, price, bulk = widgets
             icon.configure(image=self.icon(self.resolve_item(name, item_id)))
             quantity = self.stock.get(Store.item_key(name, item_id), 0)
             if int(owned.get() or "0") != quantity or (not owned.get() and table.focus_get() != field):
@@ -564,17 +562,15 @@ class App:
             checkbox.configure(state=state)
             check.set(quantity >= count)
             prices = self.get_prices(name, item_id)
-            quote = prices.quote(max(0, count - quantity))
+            needed = max(0, count - quantity)
+            quote = prices.quote(needed)
             self.show_quote(price, quote, "Row")
-            unit, date = prices.unit_offer()
-            if unit is None or ceil(unit) == quote.value:
-                note.pack_forget()
+            alternative = prices.bulk_price(needed, quote)
+            if alternative.value is None:
+                bulk.pack_forget()
             else:
-                unit_price.show(ceil(unit), date=date)
-                if note_hint.date != date:
-                    note_hint.hide()
-                note_hint.date = date
-                note.pack(anchor="e")
+                bulk.show(alternative.value, date=alternative.date)
+                bulk.pack(anchor="e")
 
     def update_stock(self, identifier, owned):
         if self.stock.get(identifier, 0) == owned:
@@ -669,7 +665,7 @@ class App:
                 )
                 table.add(checkbox, row, 5, "")
                 self.favorite_rows[item_id] = (icon, title, price, craft, seen, excluded)
-        hdv_prices, craft_prices = [], []
+        hdv_prices = []
         counts = Counter()
         self.favorite_recipes_missing = False
         for item_id, (icon, title, price, craft, seen, excluded) in self.favorite_rows.items():
@@ -686,11 +682,9 @@ class App:
             reading_ids = [item_id, *(part_id for _, part_id, _ in recipe[1])] if recipe else [item_id]
             seen.reading_date = min((self.seen[part_id] for part_id in reading_ids if part_id in self.seen), default=None)
             seen.configure(text=relative_date(seen.reading_date))
-            hdv_prices.append(item_price)
-            if recipe is not False:
-                craft_prices.append(full)
             if skip:
                 continue
+            hdv_prices.append(item_price)
             if recipe:
                 for part, part_id, quantity in recipe[1]:
                     counts[part, part_id] += quantity
@@ -702,17 +696,21 @@ class App:
         )
         prompt = "Ajoutez des favoris depuis leur fiche." if self.server.get() else "Sélectionnez un serveur."
         self.favorite_empty.configure(text="" if entries else prompt)
-        for label, quotes in zip(self.favorite_summary, (hdv_prices, craft_prices)):
-            self.show_quote(label, total_quote(quotes), "Card", empty="Incomplet")
+        self.show_quote(self.favorite_hdv_total, total_quote(hdv_prices), "Card", empty="Incomplet")
         self.update_favorite_recipes()
         self.update_favorite_details()
 
     def update_favorite_recipes(self):
         self.update_ingredient_table(self.favorite_recipe_list, self.favorite_parts, self.select_favorite_ingredient)
-        total = self.ingredients_cost(self.favorite_parts, remaining=True)
+        total = self.ingredients_cost(self.favorite_parts)
+        remaining = self.ingredients_cost(self.favorite_parts, remaining=True)
         if self.favorite_recipes_missing:
             total = Quote(date=total.date)
-        self.show_quote(self.favorite_recipe_total, total, "Card", empty="Incomplet")
+            remaining = Quote(date=remaining.date)
+        for label in (self.favorite_recipe_total, self.favorite_craft_total):
+            self.show_quote(label, total, "Card", empty="Incomplet")
+        for label in (self.favorite_recipe_remaining, self.favorite_craft_remaining):
+            self.show_quote(label, remaining, "Card", empty="Incomplet")
         self.favorite_recipe_empty.configure(text=(
             "Au moins une recette est indisponible." if self.favorite_recipes_missing else
             "" if self.favorite_parts else "Aucun ingrédient à acheter pour les favoris inclus."

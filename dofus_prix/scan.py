@@ -129,6 +129,7 @@ def market_headers(words):
 
 def market_offers(words, lot, price_heading):
     offers = {}
+    candidates = []
     split = lot.x + 6 * lot.height
     for anchor in words:
         if not (lot.x - 1.5 * lot.height <= anchor.x < split
@@ -152,10 +153,20 @@ def market_offers(words, lot, price_heading):
             if not re.match(r"[0-9]", word.text):
                 break
             digits.append(word)
+            if word.text[-1] in "Kk*¥₭€":
+                break
         if not digits or digits[-1].right < price_heading.x - 3 * lot.height:
             continue
         price = amount(digits)
         if price is not None:
+            last = digits[-1]
+            currency_width = last.width / len(last.text) if last.text[-1] in "Kk*¥₭€" else 0
+            candidates.append((size, price, last.right - currency_width))
+    # Prices in the same HDV panel end at the same column. A shorter OCR
+    # reading ending too far left can be missing its last group of digits.
+    right_edge = max((edge for _, _, edge in candidates), default=0)
+    for size, price, edge in candidates:
+        if right_edge - edge <= lot.height:
             previous = offers.get(size)
             offers[size] = price if previous is None else min(price, previous)
     return tuple(sorted(offers.items()))
@@ -221,9 +232,20 @@ def scan_frame(frame, catalog):
                 offers = dict(previous.offers)
                 for size, price in entry.offers:
                     if price is not None or size not in offers:
-                        offers[size] = price
+                        offers[size] = complete_price(offers.get(size), price)
                 entry = Reading(entry.item, average, tuple(sorted(offers.items())))
             ordered[index] = entry
     for result in ordered.values():
         uncertain.discard(result.item.name)
     return tuple(ordered.values()), tuple(sorted(uncertain))
+
+
+def complete_price(original, enhanced):
+    if original is not None and enhanced is not None and original > enhanced:
+        # Two OCR views of the same pixels can differ by a missing group.
+        original_groups = f"{original:,}".split(",")
+        enhanced_groups = f"{enhanced:,}".split(",")
+        count = len(enhanced_groups)
+        if original_groups[:count] == enhanced_groups or original_groups[-count:] == enhanced_groups:
+            return original
+    return enhanced

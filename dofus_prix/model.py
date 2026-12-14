@@ -5,6 +5,7 @@ import unicodedata
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+from math import ceil
 
 
 LOTS = (1, 10, 100, 1000)
@@ -94,11 +95,22 @@ class Prices:
     def available(self):
         return {size: (price, date) for size, (price, date) in (self.offers or {}).items() if price is not None}
 
-    def unit_offer(self):
-        return min(
-            ((Decimal(price) / size, date) for size, (price, date) in self.available().items()),
-            default=(None, None),
-        )
+    def bulk_price(self, quantity, quote):
+        if not quote.market:
+            return Quote()
+        purchased = sum(size * count for size, count in quote.lots)
+        candidates = [
+            (Decimal(price) * quantity / size, date)
+            for size, (price, date) in self.available().items()
+            if ((quantity + size - 1) // size) * size > purchased
+        ]
+        if not candidates:
+            return Quote()
+        best = min(value for value, _ in candidates)
+        rounded = ceil(best)
+        if rounded >= quote.value:
+            return Quote()
+        return Quote(rounded, date=max(date for value, date in candidates if value == best))
 
     def estimated(self, quantity):
         if self.average is not None:

@@ -47,15 +47,28 @@ class PricesTest(unittest.TestCase):
         self.assertEqual(purchase({1: 3, 10: 30}, 2), (6, 2))
         self.assertIsNone(purchase({}, 1))
 
-    def test_exact_purchase_and_cheapest_unit_offer_are_independent(self):
+    def test_bulk_price_uses_same_quantity_without_changing_purchase(self):
         date = "2026-12-14T11:00:00+00:00"
-        prices = Prices(8, offers={1: (9, date), 10: (30, date), 100: (62, date), 1000: (None, date)})
-        self.assertEqual(prices.quote(12), Quote(48, True, date, ((10, 1), (1, 2))))
-        self.assertEqual(prices.unit_offer(), (Decimal("0.62"), date))
+        bulk_date = "2026-12-14T10:00:00+00:00"
+        prices = Prices(8, offers={1: (3500, date), 10: (30000, date), 100: (280000, bulk_date), 1000: (None, date)})
+        quote = prices.quote(12)
+        self.assertEqual(quote, Quote(37_000, True, date, ((10, 1), (1, 2))))
+        self.assertEqual(prices.bulk_price(12, quote), Quote(33_600, date=bulk_date))
+        self.assertEqual(prices.bulk_price(100, prices.quote(100)), Quote())
         self.assertEqual(prices.quote(0), Quote(0))
         self.assertEqual(Prices(8, offers={1: (None, date)}).quote(12).value, 96)
-        self.assertIsNone(total_quote([prices.quote(12), Prices().quote(2)]).value)
-        self.assertEqual(total_quote([prices.quote(12), Prices(8).quote(2)]), Quote(64, False, date))
+        self.assertIsNone(total_quote([quote, Prices().quote(2)]).value)
+        self.assertEqual(total_quote([quote, Prices(8).quote(2)]), Quote(37_016, False, date))
+
+    def test_bulk_price_rounds_up_and_requires_a_cheaper_larger_purchase(self):
+        date = "2026-12-14T11:00:00+00:00"
+        sylve = Prices(63_573, offers={1: (63_891, date), 10: (624_304, date), 100: (6_222_222, date)})
+        self.assertEqual(sylve.bulk_price(1, sylve.quote(1)), Quote(62_223, date=date))
+        prices = Prices(offers={1: (10, date), 10: (99, date)})
+        self.assertEqual(prices.bulk_price(1, prices.quote(1)), Quote())
+        self.assertEqual(prices.bulk_price(0, prices.quote(0)), Quote())
+        only_bulk = Prices(offers={100: (280000, date)})
+        self.assertEqual(only_bulk.bulk_price(12, only_bulk.quote(12)), Quote())
 
     def test_relative_dates_at_boundaries(self):
         now = datetime(2026, 12, 14, tzinfo=timezone.utc)

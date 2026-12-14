@@ -8,9 +8,10 @@ from .theme import BORDER, DIM, GOLD, MUTED, SELECTED, SUNKEN, TABLE_ROW, TEXT
 
 
 class ReadingHint:
-    def __init__(self, widget):
+    def __init__(self, widget, caption=""):
         self.date = None
         self.popup = None
+        self.caption = caption
         widget.bind("<Enter>", self.show)
         widget.bind("<Leave>", self.hide)
         widget.bind("<Unmap>", self.hide)
@@ -22,7 +23,9 @@ class ReadingHint:
         self.popup = tk.Toplevel(widget)
         self.popup.overrideredirect(True)
         self.popup.geometry(f"+{widget.winfo_rootx()}+{widget.winfo_rooty() + widget.winfo_height() + 4}")
-        tk.Label(self.popup, text=relative_date(self.date), background="#000000",
+        date = relative_date(self.date)
+        text = f"{self.caption}, {date[0].lower()}{date[1:]}" if self.caption else date
+        tk.Label(self.popup, text=text, background="#000000",
                  foreground="#ffffff", padx=8, pady=4).pack()
 
     def hide(self, _event=None):
@@ -32,10 +35,10 @@ class ReadingHint:
 
 
 class MoneyLabel(ttk.Label):
-    def __init__(self, parent, symbol, **options):
+    def __init__(self, parent, symbol, *, hint_caption="", **options):
         super().__init__(parent, compound="right", **options)
         self.symbol = symbol
-        self.hint = ReadingHint(self)
+        self.hint = ReadingHint(self, hint_caption)
 
     def show(self, amount, *, prefix="", empty=UNKNOWN, signed=False, date=None):
         if self.hint.date != date:

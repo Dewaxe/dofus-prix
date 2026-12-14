@@ -53,6 +53,23 @@ class ScanTest(unittest.TestCase):
         self.assertEqual(readings[0].offers, ((1, 465391), (10, None), (100, None), (1000, None)))
         self.assertFalse(uncertain)
 
+    def test_ignores_an_offer_with_its_last_digit_group_missing(self):
+        frame = equipment_frame()
+        frame["lines"] = frame["lines"][:4] + [
+            line(254, ("1", 99), ("63", 276), ("891", 300), ("ACHETER", 373)),
+            line(300, ("10", 99), ("624", 264), ("304", 300), ("ACHETER", 373)),
+            line(346, ("100", 96), ("6", 255), ("222", 269), ("ACHETER", 373)),
+        ]
+        readings, _ = scan_frame(frame, self.catalog)
+        self.assertEqual(readings[0].offers, ((1, 63891), (10, 624304)))
+
+    def test_enlarged_view_does_not_replace_a_complete_price_with_its_last_group(self):
+        frame = equipment_frame()
+        frame["lines"] = frame["lines"][:4] + [line(254, ("1", 99), ("63", 276), ("891", 300))]
+        frame["views"] = [{"lines": frame["lines"][:4] + [line(254, ("1", 99), ("891", 300))]}]
+        readings, _ = scan_frame(frame, self.catalog)
+        self.assertEqual(readings[0].offers, ((1, 63891),))
+
     def test_uncertain_header_does_not_get_a_price(self):
         frame = equipment_frame()
         frame["lines"][0] = line(60, ("Anneau", 100), ("inconnu", 151))
