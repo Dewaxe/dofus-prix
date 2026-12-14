@@ -40,6 +40,31 @@ class ScanTest(unittest.TestCase):
         self.assertEqual(result, (Reading(self.catalog.items[1], 125_000, ((1, 5900), (10, 50_000))),))
         self.assertFalse(uncertain)
 
+    def test_reads_lot_quantities_omitted_from_the_full_panel(self):
+        frame = equipment_frame()
+        frame["lines"] = frame["lines"][:4] + [
+            line(254, ("1", 243), ("999", 256), ("555", 289)),
+            line(300, ("1", 243), ("999", 256), ("999", 289)),
+            line(346, ("1", 243), ("500", 256), ("000", 289)),
+        ]
+        readings, _ = scan_frame(frame, self.catalog)
+        self.assertEqual(readings[0].offers, ())
+
+        frame["markets"] = [{
+            "lot": [75, 216],
+            "lines": frame["lines"][4:] + [line(254, ("1", 99)), line(300, ("1", 99))],
+        }]
+        readings, uncertain = scan_frame(frame, self.catalog)
+        self.assertEqual(readings, (Reading(self.catalog.items[1], 125_000, ((1, 1_999_555),)),))
+        self.assertFalse(uncertain)
+
+    def test_reads_item_header_when_ocr_puts_an_icon_before_the_level(self):
+        frame = equipment_frame()
+        frame["lines"][1].insert(0, ["('C", 34, 77, 25, 20])
+        readings, uncertain = scan_frame(frame, self.catalog)
+        self.assertEqual(readings, (Reading(self.catalog.items[1], 125_000, ((1, 5900), (10, 50_000))),))
+        self.assertFalse(uncertain)
+
     def test_reads_price_without_buy_button_and_records_unavailable_lots(self):
         frame = equipment_frame()
         frame["lines"] = frame["lines"][:4] + [

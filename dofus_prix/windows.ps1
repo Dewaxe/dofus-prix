@@ -180,7 +180,7 @@ if ($null -eq $engine) {
     throw 'Ajoutez la reconnaissance optique de caracteres pour le francais dans les options de langue Windows.'
 }
 
-function Read-Frame($Image) {
+function Read-Frame($Image, $Left = 0, $Top = 0, $Width = $Image.Width, $Height = $Image.Height) {
     $scaled = $null
     $maximum = [Windows.Media.Ocr.OcrEngine]::MaxImageDimension
     $scale = [Math]::Min(1.0, $maximum / [Math]::Max($Image.Width, $Image.Height))
@@ -198,12 +198,15 @@ function Read-Frame($Image) {
             $bitmap = Wait-Result ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
             try {
                 $result = Wait-Result ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
+                $xRatio = $Width / $Image.Width
+                $yRatio = $Height / $Image.Height
                 $lines = @(
                     foreach ($line in $result.Lines) {
                         ,@(
                             foreach ($word in $line.Words) {
                                 $bounds = $word.BoundingRect
-                                ,@($word.Text, [int]$bounds.X, [int]$bounds.Y, [int]$bounds.Width, [int]$bounds.Height)
+                                ,@($word.Text, [int]($Left + $bounds.X * $xRatio), [int]($Top + $bounds.Y * $yRatio),
+                                    [int]($bounds.Width * $xRatio), [int]($bounds.Height * $yRatio))
                             }
                         )
                     }
@@ -221,50 +224,81 @@ function Read-Frame($Image) {
     }
 }
 
+function Read-Region($Image, $Left, $Top, $Right, $Bottom) {
+    $width = $Right - $Left
+    $height = $Bottom - $Top
+    if ($width -le 0 -or $height -le 0) { return }
+    $scale = [Math]::Min(3.0, 3600.0 / [Math]::Max($width, $height))
+    if ($scale -lt 1.5) { return }
+    $crop = [System.Drawing.Bitmap]::new([int]($width * $scale), [int]($height * $scale))
+    try {
+        $graphics = [System.Drawing.Graphics]::FromImage($crop)
+        try {
+            $graphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+            $graphics.DrawImage($Image, [System.Drawing.Rectangle]::new(0, 0, $crop.Width, $crop.Height),
+                $Left, $Top, $width, $height, [System.Drawing.GraphicsUnit]::Pixel)
+        } finally {
+            $graphics.Dispose()
+        }
+        Read-Frame $crop $Left $Top $width $height
+    } finally {
+        $crop.Dispose()
+    }
+}
+
 function Read-Scene($Image) {
     $result = Read-Frame $Image
     $words = @(foreach ($line in $result.lines) { foreach ($word in $line) { ,$word } })
-    $views = @(
-        foreach ($lot in $words) {
-            if ($lot[0] -ine 'Lot') { continue }
-            $height = $lot[4]
-            $price = $words | Where-Object {
-                $_[0] -ieq 'Prix' -and [Math]::Abs($_[2] - $lot[2]) -le $height -and
-                $_[1] -gt ($lot[1] + 7 * $height) -and $_[1] -lt ($lot[1] + 34 * $height)
+    $markets = [System.Collections.Generic.List[object]]::new()
+    $result.views = @(
+        foreach ($price in $words) {
+            if ($price[0] -ine 'Prix') { continue }
+            $height = $price[4]
+            $lot = $words | Where-Object {
+                $_[0] -ieq 'Lot' -and [Math]::Abs($_[2] - $price[2]) -le $_[4] -and
+                $price[1] -gt ($_[1] + 7 * $_[4]) -and $price[1] -lt ($_[1] + 34 * $_[4])
             } | Select-Object -First 1
-            if ($null -eq $price) { continue }
             $buttons = @($words | Where-Object {
-                $_[0] -ieq 'Acheter' -and $_[2] -gt $lot[2] -and
+                $_[0] -ieq 'Acheter' -and $_[2] -gt $price[2] -and
                 $_[1] -gt $price[1] -and $_[1] -lt ($price[1] + 11 * $height)
             })
             $last = $buttons | Sort-Object -Property { $_[2] } -Descending | Select-Object -First 1
+            if ($null -eq $lot) {
+                # Retry a likely panel when OCR read its prices and buttons but missed "Lot".
+                if ($null -eq $last) { continue }
+                $average = $words | Where-Object {
+                    $_[0] -ieq 'Prix' -and
+                    $_[1] -gt ($price[1] - 34 * $height) -and $_[1] -lt ($price[1] - 7 * $height) -and
+                    $_[2] -gt ($price[2] - 11 * $height) -and $_[2] -lt ($price[2] - 3 * $height)
+                } | Select-Object -First 1
+                if ($null -eq $average) { continue }
+                $left = [Math]::Max(0, $average[1] - 8 * $height)
+                $top = [Math]::Max(0, $price[2] - 19 * $height)
+                $right = [Math]::Min($Image.Width, $price[1] + 19 * $height)
+                $bottom = [Math]::Min($Image.Height, [Math]::Max($price[2] + 19 * $height, $last[2] + 3 * $height))
+                Read-Region $Image $left $top $right $bottom
+                continue
+            }
+            $height = $lot[4]
             $left = [Math]::Max(0, $lot[1] - 8 * $height)
             $top = [Math]::Max(0, $lot[2] - 19 * $height)
             $right = [Math]::Min($Image.Width, $price[1] + 19 * $height)
             $bottom = $lot[2] + 19 * $height
             if ($null -ne $last) { $bottom = [Math]::Max($bottom, $last[2] + 3 * $height) }
             $bottom = [Math]::Min($Image.Height, $bottom)
-            $width = $right - $left
-            $rows = $bottom - $top
-            $scale = [Math]::Min(3.0, 3600.0 / [Math]::Max($width, $rows))
-            if ($scale -lt 1.5) { continue }
-            $crop = [System.Drawing.Bitmap]::new([int]($width * $scale), [int]($rows * $scale))
-            try {
-                $graphics = [System.Drawing.Graphics]::FromImage($crop)
-                try {
-                    $graphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
-                    $graphics.DrawImage($Image, [System.Drawing.Rectangle]::new(0, 0, $crop.Width, $crop.Height),
-                        $left, $top, $width, $rows, [System.Drawing.GraphicsUnit]::Pixel)
-                } finally {
-                    $graphics.Dispose()
-                }
-                Read-Frame $crop
-            } finally {
-                $crop.Dispose()
+            Read-Region $Image $left $top $right $bottom
+
+            # Windows OCR can ignore isolated quantities when it sees the whole panel.
+            # Keep the offer rows together and leave out the header and item icons.
+            $left = [Math]::Max(0, [int]($lot[1] - .6 * $height))
+            $top = [int]($lot[2] + 1.6 * $height)
+            $table = Read-Region $Image $left $top $right $bottom
+            if ($null -ne $table) {
+                $markets.Add(@{ lot = @($lot[1], $lot[2]); lines = $table.lines })
             }
         }
     )
-    $result.views = $views
+    $result.markets = $markets.ToArray()
     return $result
 }
 

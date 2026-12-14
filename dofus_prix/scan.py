@@ -78,16 +78,15 @@ def find_headers(lines, catalog):
                     continue
                 level, rest = rest[0].text, rest[1:]
             level = int(level) if level.isdigit() else 1
-            start = line[0] if index else anchor
+            first = line[0]
             recipe = index > 0 and any(
-                1.5 * start.height < start.y - title.y < 8 * title.height
-                and abs(start.x - title.x) < 14 * title.height
+                1.5 * first.height < first.y - title.y < 8 * title.height
+                and abs(first.x - title.x) < 14 * title.height
                 for title in headings
             )
             # A recipe line includes the profession before the level. An item detail
             # starts at the same left edge as the item's name.
-            if index and not recipe:
-                continue
+            start = first if recipe else anchor
             names = [
                 candidate for candidate in lines if candidate
                 and -start.height * .65 <= candidate[0].x - start.x <= start.height * .65
@@ -191,6 +190,10 @@ def parse_view(view, catalog):
     results = [Reading(header.item, recipe=True) for header in headers if header.recipe and header.item]
     uncertain = {header.name for header in headers if header.recipe and not header.item}
     markets = list(market_headers(words))
+    tables = {
+        tuple(table["lot"]): [Word(*part) for line in table["lines"] for part in line]
+        for table in view.get("markets", ())
+    }
     for label, end in mean_labels(words):
         markets_below = [
             market for market in markets
@@ -214,6 +217,9 @@ def parse_view(view, catalog):
         if markets_below:
             lot, price_heading = markets_below[0]
             offers = market_offers(words, lot, price_heading)
+            table = tables.get((lot.x, lot.y))
+            if table:
+                offers = merge_offers(offers, market_offers(table, lot, price_heading))
         results.append(Reading(header.item, average, offers))
     return results, uncertain
 
@@ -229,15 +235,19 @@ def scan_frame(frame, catalog):
             previous = ordered.get(index)
             if previous and not entry.recipe:
                 average = entry.average if entry.average is not None else previous.average
-                offers = dict(previous.offers)
-                for size, price in entry.offers:
-                    if price is not None or size not in offers:
-                        offers[size] = complete_price(offers.get(size), price)
-                entry = Reading(entry.item, average, tuple(sorted(offers.items())))
+                entry = Reading(entry.item, average, merge_offers(previous.offers, entry.offers))
             ordered[index] = entry
     for result in ordered.values():
         uncertain.discard(result.item.name)
     return tuple(ordered.values()), tuple(sorted(uncertain))
+
+
+def merge_offers(original, enhanced):
+    offers = dict(original)
+    for size, price in enhanced:
+        if price is not None or size not in offers:
+            offers[size] = complete_price(offers.get(size), price)
+    return tuple(sorted(offers.items()))
 
 
 def complete_price(original, enhanced):
