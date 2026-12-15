@@ -92,33 +92,52 @@ def round_icon(image, radius=4):
     return image
 
 
-def favorite_stars(master):
-    # Shared 4× supersampled silhouette, including a fine shaded rim.
-    points = [(10, 1), (12.9, 6.4), (19, 7.4), (14.6, 11.9), (15.5, 18),
-              (10, 15.2), (4.5, 18), (5.4, 11.9), (1, 7.4), (7.1, 6.4)]
+def favorite_stars(master, size=22):
+    # Round the five tips by expanding the inset polygon with a circular brush.
+    # Work in the same coordinates for both the catalogue and the item heading.
+    points = [(11, 3), (13.3, 8), (18.5, 8), (14.6, 12), (15.5, 17),
+              (11, 14.6), (6.5, 17), (7.4, 12), (3.5, 8), (8.7, 8)]
     edges = list(zip(points, points[1:] + points[:1]))
+    scale = size * 4 / 22
 
-    def inside(x, y):
-        return sum((b > y) != (d > y) and x < a + (y - b) * (c - a) / (d - b)
-                   for (a, b), (c, d) in edges) % 2
+    def coverage(x, y):
+        inside = False
+        distance = 1000
+        for (a, b), (c, d) in edges:
+            if (b > y) != (d > y) and x < a + (y - b) * (c - a) / (d - b):
+                inside = not inside
+            dx, dy = c - a, d - b
+            t = max(0, min(1, ((x - a) * dx + (y - b) * dy) / (dx * dx + dy * dy)))
+            distance = min(distance, (x - a - t * dx)**2 + (y - b - t * dy)**2)
+        return 2 if inside or distance <= 1.65**2 else 1 if distance <= 2.5**2 else 0
 
-    mask = {(x, y) for y in range(80) for x in range(80) if inside((x + .5) / 4, (y + .5) / 4)}
-    core = {(x, y) for x, y in mask if all((x + dx, y + dy) in mask
-            for dx, dy in ((4, 0), (-4, 0), (0, 4), (0, -4)))}
+    # Mirror the left half and extend only the outline downwards for the shadow.
+    width = size * 4
+    mask = []
+    for y in range(width):
+        half = [coverage((x + .5) / scale, (y + .5) / scale) for x in range(width // 2)]
+        mask.append(half + half[::-1])
 
-    def render(top, bottom, rim):
+    pixels = []
+    for y in range(0, width, 4):
+        for x in range(0, width, 4):
+            face = shadow = 0
+            for j in range(y, y + 4):
+                for i in range(x, x + 4):
+                    if mask[j][i] == 2:
+                        face += 1
+                    elif mask[j][i] or mask[max(0, j - round(2 * scale))][i]:
+                        shadow += 1
+            pixels.append((face, shadow))
+
+    def render(color, opacity):
         rows = bytearray()
-        for y in range(20):
-            rows.append(0)
-            face = blend(top, bottom, y / 19)
-            for x in range(20):
-                samples = {(4*x+i, 4*y+j) for i in range(4) for j in range(4)}
-                count = len(mask & samples)
-                color = blend(rim, face, len(core & samples) / max(1, count))
-                rows.extend(bytes.fromhex(color[1:]))
-                rows.append(round(255 * count / 16))
-        return rgba_image(master, 20, 20, rows)
+        for index, (face, shadow) in enumerate(pixels):
+            if index % size == 0:
+                rows.append(0)
+            alpha = face + shadow * opacity
+            rows.extend(round(channel * face / alpha) if alpha else 0 for channel in color)
+            rows.append(round(255 * alpha / 16))
+        return rgba_image(master, size, size, rows)
 
-    return (render("#363535", "#292828", "#242322"),
-            render("#484746", "#373635", "#302e2c"),
-            render("#ffe1ae", "#ffbf78", "#604a32"))
+    return (render((52, 51, 51), .12), render((40, 39, 39), .18), render((255, 209, 148), .35))

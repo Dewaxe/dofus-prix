@@ -23,6 +23,8 @@ class ViewportTableTest(unittest.TestCase):
 
         root = self.create_root(420, 220)
         stars = favorite_stars(root)
+        self.assertEqual([star.get(11, 11) for star in stars],
+                         [(52, 51, 51), (40, 39, 39), (255, 209, 148)])
         favorites = set()
         opened = []
 
@@ -45,12 +47,35 @@ class ViewportTableTest(unittest.TestCase):
         canvas.event_generate("<Button-1>", x=x, y=y)
         root.update()
         self.assertEqual(favorites, {7})
-        self.assertEqual(button.hint.text, "Supprimer des favoris")
+        self.assertEqual(button.hint.text, "Retirer des favoris")
         self.assertEqual(str(button["image"]), str(stars[2]))
         self.assertIsNone(table.selected)
         self.assertFalse(opened)
         button.invoke()
         self.assertFalse(favorites)
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows app")
+    def test_item_star_fits_beside_short_and_wrapped_names(self):
+        from prifus.app import App
+        from prifus.theme import configure_theme
+
+        root = self.create_root(580, 400)
+        configure_theme(root)
+        app = App.__new__(App)
+        app.title, app.item_metadata, app.recipe_state, app.item_lot = [tk.StringVar(root) for _ in range(4)]
+        app.currency = app.large_currency = tk.PhotoImage(master=root, width=12, height=12)
+        app.build_comparison(root)
+        app.comparison.pack(fill="both", expand=True)
+        app.item_market.configure(text="12 345 678")
+        button = app.favorite_button
+        title = button.master.winfo_children()[0]
+        for name in ("Cape", "Amulette de la grande aventure aux confins du monde des Douze", "Anneau"):
+            app.title.set(name)
+            root.update()
+            self.assertEqual(button.winfo_x() - title.winfo_width(), 6)
+            self.assertEqual(button.winfo_width(), button.winfo_reqwidth())
+            self.assertLessEqual(button.winfo_x() + button.winfo_width(), button.master.winfo_width())
+            self.assertLessEqual(abs(button.winfo_y() * 2 + button.winfo_height() - title.winfo_height()), 1)
 
     @unittest.skipUnless(sys.platform == "win32", "Windows app")
     def test_favorite_row_selection_open_and_checkbox_focus(self):

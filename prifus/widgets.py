@@ -40,7 +40,7 @@ class ReadingHint:
 
 
 def favorite_hint(active):
-    return "Supprimer des favoris" if active else "Ajouter aux favoris"
+    return "Retirer des favoris" if active else "Ajouter aux favoris"
 
 
 class FavoriteButton(tk.Button):
@@ -589,6 +589,7 @@ class RowList(ttk.Frame):
         self.symbol = symbol
         self.name_heading = name_heading
         self.open_item = open_item
+        self.star_radius = stars[0].width() // 2 if stars else 0
         self.star_centers = {}
         self.stars = stars
         self.toggle = toggle
@@ -676,7 +677,7 @@ class RowList(ttk.Frame):
 
     def on_star(self, x, y):
         center = self.star_centers.get(self.row_at(y))
-        return bool(center and abs(x - center[0]) <= 10 and abs(y - center[1]) <= 10)
+        return bool(center and max(abs(x - center[0]), abs(y - center[1])) <= self.star_radius)
 
     def move(self, event):
         if self.toggle and (not self.pointer or self.on_star(*self.pointer) != self.on_star(event.x, event.y)):
@@ -776,7 +777,8 @@ class RowList(ttk.Frame):
                     self.star_centers[key] = (x, center)
                     hovered = self.pointer and self.row_at(self.pointer[1]) == key and self.on_star(*self.pointer)
                     canvas.create_image(x, center, image=self.stars[2 if value else 1 if hovered else 0])
-                    self.badge_regions.append((x-10, x+10, center-10, center+10, favorite_hint(value), False))
+                    r = self.star_radius
+                    self.badge_regions.append((x - r, x + r, center - r, center + r, favorite_hint(value), False))
                 elif isinstance(value, tuple):
                     for index, (caption, badge) in enumerate(reversed(value)):
                         x = edge - 11 - 25 * index
