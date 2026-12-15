@@ -90,3 +90,35 @@ def round_icon(image, radius=4):
                 for column, row in ((x, y), (width - 1 - x, y), (x, height - 1 - y), (width - 1 - x, height - 1 - y)):
                     image.transparency_set(column, row, True)
     return image
+
+
+def favorite_stars(master):
+    # Shared 4× supersampled silhouette, including a fine shaded rim.
+    points = [(10, 1), (12.9, 6.4), (19, 7.4), (14.6, 11.9), (15.5, 18),
+              (10, 15.2), (4.5, 18), (5.4, 11.9), (1, 7.4), (7.1, 6.4)]
+    edges = list(zip(points, points[1:] + points[:1]))
+
+    def inside(x, y):
+        return sum((b > y) != (d > y) and x < a + (y - b) * (c - a) / (d - b)
+                   for (a, b), (c, d) in edges) % 2
+
+    mask = {(x, y) for y in range(80) for x in range(80) if inside((x + .5) / 4, (y + .5) / 4)}
+    core = {(x, y) for x, y in mask if all((x + dx, y + dy) in mask
+            for dx, dy in ((4, 0), (-4, 0), (0, 4), (0, -4)))}
+
+    def render(top, bottom, rim):
+        rows = bytearray()
+        for y in range(20):
+            rows.append(0)
+            face = blend(top, bottom, y / 19)
+            for x in range(20):
+                samples = {(4*x+i, 4*y+j) for i in range(4) for j in range(4)}
+                count = len(mask & samples)
+                color = blend(rim, face, len(core & samples) / max(1, count))
+                rows.extend(bytes.fromhex(color[1:]))
+                rows.append(round(255 * count / 16))
+        return rgba_image(master, 20, 20, rows)
+
+    return (render("#363535", "#292828", "#242322"),
+            render("#484746", "#373635", "#302e2c"),
+            render("#ffe1ae", "#ffbf78", "#604a32"))

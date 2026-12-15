@@ -73,7 +73,7 @@ class PricesTest(unittest.TestCase):
     def test_relative_dates_at_boundaries(self):
         now = datetime(2026, 12, 14, tzinfo=timezone.utc)
         for minutes, expected in ((0, "0min"), (59, "59min"), (60, "1h"), (1439, "23h"),
-                                  (1440, "1j 0h"), (2879, "1j 23h"), (2880, "2j")):
+                                  (1440, "1j"), (2879, "1j"), (2880, "2j")):
             with self.subTest(minutes=minutes):
                 self.assertEqual(relative_date((now - timedelta(minutes=minutes)).isoformat(), now), f"Il y a {expected}")
 

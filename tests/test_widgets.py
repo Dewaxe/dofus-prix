@@ -1,3 +1,4 @@
+import sys
 import tkinter as tk
 import unittest
 from types import SimpleNamespace
@@ -15,6 +16,77 @@ class ViewportTableTest(unittest.TestCase):
         self.addCleanup(root.destroy)
         root.geometry(f"{width}x{height}+10000+10000")
         return root
+
+    def test_catalog_star_toggles_without_opening_or_selecting(self):
+        from prifus.assets import favorite_stars
+        from prifus.widgets import FavoriteButton, Row, RowList
+
+        root = self.create_root(420, 220)
+        stars = favorite_stars(root)
+        favorites = set()
+        opened = []
+
+        def toggle(key):
+            favorites.symmetric_difference_update({key})
+            button.update_state(key in favorites, True)
+
+        button = FavoriteButton(root, stars, lambda: toggle(7))
+        button.pack()
+        table = RowList(root, (("Favori", 58),), lambda key: Row("Test", "", (key in favorites,)),
+                        stars[0], stars=stars, toggle=toggle, open_item=opened.append)
+        table.pack(fill="both", expand=True)
+        table.set_rows([7])
+        root.update()
+        canvas = table.canvas
+        x, y = canvas.winfo_width() - 28, table.header_height + 20
+        canvas.event_generate("<Motion>", x=x, y=y)
+        root.update()
+        self.assertEqual(canvas.itemcget(canvas.find_withtag("tooltip")[-1], "text"), "Ajouter aux favoris")
+        canvas.event_generate("<Button-1>", x=x, y=y)
+        root.update()
+        self.assertEqual(favorites, {7})
+        self.assertEqual(button.hint.text, "Supprimer des favoris")
+        self.assertEqual(str(button["image"]), str(stars[2]))
+        self.assertIsNone(table.selected)
+        self.assertFalse(opened)
+        button.invoke()
+        self.assertFalse(favorites)
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows app")
+    def test_favorite_row_selection_open_and_checkbox_focus(self):
+        from prifus.app import App
+        from prifus.model import Quote
+        from prifus.theme import configure_theme, SELECTED
+
+        root = self.create_root(620, 280)
+        configure_theme(root)
+        app = App.__new__(App)
+        app.currency = tk.PhotoImage(master=root, width=12, height=12)
+        app.favorite_selection = None
+        app.server = tk.StringVar(root, "A")
+        app.favorites = {1: ("Cape", False), 2: ("Coiffe", True)}
+        opened = []
+        app.open_item = lambda name, key: opened.append(key)
+        table = ViewportTable(root, ("", "Objet", "Prix", "Prix du craft", "Exclure"),
+                              app.build_favorite_row, app.render_favorite_row)
+        table.pack(fill="both", expand=True)
+        table.set_rows([("A", key, name, skip, None, False, 1, Quote(12), Quote())
+                        for key, (name, skip) in app.favorites.items()])
+        root.update()
+        first, second = [slot.controls for slot in table.slots[:2]]
+        first.icon.event_generate("<Button-1>")
+        root.update()
+        self.assertEqual(app.favorite_selection, ("A", 1))
+        self.assertEqual(first.price["background"], SELECTED)
+        first.icon.event_generate("<Button-1>")
+        self.assertEqual(opened, [1])
+        table.canvas.focus_force()
+        root.update()
+        for entry in (first, second):
+            root.focus_get().event_generate("<Tab>")
+            root.update()
+            self.assertEqual(root.focus_get(), entry.checkbox)
+            self.assertEqual(entry.checkbox["style"], "TableRow.TCheckbutton")
 
     def test_rapid_scroll_changes_content_without_moving_row_windows(self):
         root = self.create_root(360, 310)
@@ -55,7 +127,7 @@ class ViewportTableTest(unittest.TestCase):
 
     def test_favorite_columns_share_header_alignment_at_different_widths(self):
         root = self.create_root(520, 300)
-        headings = ("", "Objet", "Prix", "Prix du craft", "Dernière lecture", "Exclure")
+        headings = ("", "Objet", "Prix", "Prix du craft", "Exclure")
         symbol = tk.PhotoImage(master=root, width=12, height=12)
 
         def make_row(table, row):
@@ -63,10 +135,10 @@ class ViewportTableTest(unittest.TestCase):
                 ttk.Label(table.body), RowTitle(table.body, table.title_font, 165),
                 RowPrices(table.body, symbol, table.title_font, table.text_font),
                 RowPrices(table.body, symbol, table.title_font, table.text_font),
-                ttk.Label(table.body), ttk.Label(table.body),
+                ttk.Label(table.body),
             ]
             return [table.add(cell, row, column, anchor)
-                    for column, (cell, anchor) in enumerate(zip(cells, ("w", "w", "e", "e", "", "")))]
+                    for column, (cell, anchor) in enumerate(zip(cells, ("w", "w", "e", "e", "")))]
 
         def render_row(table, cells, values):
             cells[1].show(values[0])
@@ -78,7 +150,7 @@ class ViewportTableTest(unittest.TestCase):
         table = ViewportTable(root, headings, make_row, render_row)
         table.pack(fill="both", expand=True)
         table.set_rows([
-            (title, price, "Il y a 11 min", "☐")
+            (title, price, "☐")
             for title, price in (
                 ("Anneau", 2_899_999),
                 ("Amulette de Shokkoth longue", 2_899_999),
@@ -97,7 +169,7 @@ class ViewportTableTest(unittest.TestCase):
                     edge = cell.winfo_x()
                     if column in (2, 3):
                         edge += cell.winfo_width()
-                    elif column in (4, 5):
+                    elif column == 4:
                         edge += cell.winfo_width() / 2
                     self.assertAlmostEqual(edge, table.header.coords(headers[column])[0], delta=1)
 

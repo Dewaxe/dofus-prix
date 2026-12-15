@@ -61,8 +61,6 @@ def relative_date(value, now=None):
         return f"Il y a {minutes}min"
     if hours < 24:
         return f"Il y a {hours}h"
-    if hours < 48:
-        return f"Il y a 1j {hours - 24}h"
     return f"Il y a {hours // 24}j"
 
 

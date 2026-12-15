@@ -4,11 +4,12 @@ from tkinter import font, ttk
 
 from .controls import rounded_box
 from .model import UNKNOWN, format_amount, relative_date
-from .theme import BORDER, DIM, GOLD, MUTED, SELECTED, SUNKEN, TABLE_ROW, TEXT
+from .theme import BORDER, DIM, GOLD, MUTED, SELECTED, SUNKEN, SURFACE, TABLE_ROW, TEXT
 
 
 class ReadingHint:
     def __init__(self, widget, caption="", *, show_date=True):
+        self.widget = widget
         self.date = None
         self.popup = None
         self.caption = caption
@@ -19,11 +20,11 @@ class ReadingHint:
         widget.bind("<Unmap>", self.hide)
         widget.bind("<Destroy>", self.hide)
 
-    def show(self, event):
+    def show(self, event=None):
         self.hide()
         if not self.text and not self.show_date:
             return
-        widget = event.widget
+        widget = self.widget
         self.popup = tk.Toplevel(widget)
         self.popup.overrideredirect(True)
         self.popup.geometry(f"+{widget.winfo_rootx()}+{widget.winfo_rooty() + widget.winfo_height() + 4}")
@@ -36,6 +37,38 @@ class ReadingHint:
         if self.popup:
             self.popup.destroy()
             self.popup = None
+
+
+def favorite_hint(active):
+    return "Supprimer des favoris" if active else "Ajouter aux favoris"
+
+
+class FavoriteButton(tk.Button):
+    def __init__(self, parent, stars, command):
+        super().__init__(parent, command=command, background=SURFACE, activebackground=SURFACE,
+                         borderwidth=0, highlightthickness=0, relief="flat", overrelief="flat",
+                         image=stars[0], padx=0, pady=0)
+        self.stars = stars
+        self.hovered = False
+        self.hint = ReadingHint(self, show_date=False)
+        self.bind("<Enter>", self.hover, add="+")
+        self.bind("<Leave>", self.hover, add="+")
+        self.update_state(False, False)
+
+    def hover(self, event):
+        self.hovered = event.type == tk.EventType.Enter
+        self.paint()
+
+    def paint(self):
+        self.configure(image=self.stars[2 if self.active else int(self.hovered and self.enabled)])
+
+    def update_state(self, active, enabled):
+        self.active, self.enabled = active, enabled
+        self.configure(state="normal" if enabled else "disabled", cursor="hand2" if enabled else "")
+        self.paint()
+        self.hint.text = favorite_hint(active) if enabled else ""
+        if self.hint.popup:
+            self.hint.show()
 
 
 class MoneyLabel(ttk.Label):
@@ -122,10 +155,11 @@ class RowTitle(tk.Canvas):
 class RowPrices(tk.Canvas):
     """Paint the regular price and the alternative together in one cell."""
 
-    def __init__(self, parent, symbol, typeface, small_font):
+    def __init__(self, parent, symbol, typeface, small_font, market_font=None):
         super().__init__(parent, background=TABLE_ROW, highlightthickness=0, width=1, height=1)
         self.symbol = symbol
         self.symbol_width = symbol.width() + 3
+        self.market_font = market_font or typeface
         self.fonts = typeface, small_font
         self.line_gap = max(typeface.metrics("linespace"), small_font.metrics("linespace")) + 2
         self.amounts = ()
@@ -156,10 +190,11 @@ class RowPrices(tk.Canvas):
             has_value = amount.value is not None
             text = format_amount(amount.value) if has_value else amount.empty
             color = MUTED if index else GOLD if amount.market and has_value else "#b7b7b7"
-            self.itemconfigure(text_id, text=text, fill=color, state="normal")
+            face = self.market_font if not index and amount.market and has_value else self.fonts[index]
+            self.itemconfigure(text_id, text=text, fill=color, state="normal", font=face)
             self.itemconfigure(image_id, state="normal" if has_value else "hidden")
             symbol_width = self.symbol_width if has_value else 0
-            needed_width = max(needed_width, self.fonts[index].measure(text) + symbol_width + 3)
+            needed_width = max(needed_width, face.measure(text) + symbol_width + 3)
         self.content_width = needed_width
         self.position_amounts()
 
@@ -319,7 +354,7 @@ class ScrollTable(ttk.Frame):
             return
         event.widget.drawn_size = size
         event.widget.delete("all")
-        rounded_box(event.widget, 0, 0, event.width, event.height, fill=TABLE_ROW)
+        rounded_box(event.widget, 0, 0, event.width, event.height, fill=getattr(event.widget, "row_color", TABLE_ROW))
         self.queue_headings()
 
     def clear(self):
@@ -361,6 +396,9 @@ class ViewportTable(ScrollTable):
         self.draw_job = None
         self.dirty = True
         self.title_font = font.nametofont("TkDefaultFont", root=parent)
+        family = self.title_font.actual("family")
+        self.price_font = font.Font(root=parent, family=family, size=10)
+        self.market_font = font.Font(root=parent, family=family, size=11)
         self.row_height = max(54, 2 * self.title_font.metrics("linespace") + 22)
         self.column_widths = [max(42, self.text_font.measure(heading) + 18) for heading in headings]
         self.applied_widths = None
@@ -408,9 +446,14 @@ class ViewportTable(ScrollTable):
         self.rows.append(widget)
         return widget
 
+    def add_price(self, symbol, row, column):
+        cell = RowPrices(self.body, symbol, self.price_font, self.text_font, self.market_font)
+        return self.add(cell, row, column, "e")
+
     def add_slot(self):
         self.body = ttk.Frame(self.canvas, style="Inset.TFrame")
         backdrop = tk.Canvas(self.body, background=SUNKEN, highlightthickness=0, width=1, height=1)
+        self.backdrop = backdrop
         backdrop.place(x=1, y=1, relwidth=1, width=-3, relheight=1, height=-5)
         backdrop.bind("<Configure>", self.draw_backdrop)
         for widget in (self.body, backdrop):
@@ -539,13 +582,16 @@ class Row:
 class RowList(ttk.Frame):
     """Draw the visible rows only, including when the catalogue has thousands of objects."""
 
-    def __init__(self, parent, columns, render, symbol, *, name_heading="Nom", open_item=None, select_item=None):
+    def __init__(self, parent, columns, render, symbol, *, name_heading="Nom", open_item=None, select_item=None, stars=None, toggle=None):
         super().__init__(parent, style="Inset.TFrame")
         self.columns = columns
         self.render = render
         self.symbol = symbol
         self.name_heading = name_heading
         self.open_item = open_item
+        self.star_centers = {}
+        self.stars = stars
+        self.toggle = toggle
         self.select_item = select_item
         self.rows = []
         self.selected = None
@@ -628,7 +674,13 @@ class RowList(ttk.Frame):
                 return self.rows[index]
         return None
 
+    def on_star(self, x, y):
+        center = self.star_centers.get(self.row_at(y))
+        return bool(center and abs(x - center[0]) <= 10 and abs(y - center[1]) <= 10)
+
     def move(self, event):
+        if self.toggle and (not self.pointer or self.on_star(*self.pointer) != self.on_star(event.x, event.y)):
+            self.refresh()
         self.pointer = event.x, event.y
         row = self.row_at(event.y)
         if row != self.hover:
@@ -647,9 +699,15 @@ class RowList(ttk.Frame):
         self.canvas.focus_set()
         row = self.row_at(event.y)
         if row is not None:
+            if self.on_star(event.x, event.y):
+                self.toggle(row)
+                self.refresh()
+                return
             self.select(row, notify=True)
 
     def activate(self, event):
+        if event.type != tk.EventType.KeyPress and self.on_star(event.x, event.y):
+            return
         row = self.selected if event.type == tk.EventType.KeyPress else self.row_at(event.y)
         if row is not None and self.open_item:
             self.open_item(row)
@@ -687,6 +745,7 @@ class RowList(ttk.Frame):
             return
         canvas = self.canvas
         canvas.delete("all")
+        self.star_centers.clear()
         self.badge_regions.clear()
         self.price_regions.clear()
         self.offset = max(0, min(self.offset, self.max_offset()))
@@ -712,6 +771,12 @@ class RowList(ttk.Frame):
                 if isinstance(value, Amount):
                     self.draw_amount(value, edge, center)
                     self.price_regions.append((left, edge, y, y + self.row_height - 5, value.date, True))
+                elif isinstance(value, bool):
+                    x = edge - 17
+                    self.star_centers[key] = (x, center)
+                    hovered = self.pointer and self.row_at(self.pointer[1]) == key and self.on_star(*self.pointer)
+                    canvas.create_image(x, center, image=self.stars[2 if value else 1 if hovered else 0])
+                    self.badge_regions.append((x-10, x+10, center-10, center+10, favorite_hint(value), False))
                 elif isinstance(value, tuple):
                     for index, (caption, badge) in enumerate(reversed(value)):
                         x = edge - 11 - 25 * index

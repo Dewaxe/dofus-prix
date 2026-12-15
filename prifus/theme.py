@@ -65,7 +65,7 @@ def configure_theme(window):
     style.configure("TableRow.TLabel", background=TABLE_ROW)
     style.configure("TableSmall.TLabel", background=TABLE_ROW, foreground=MUTED, font=(family, 9))
     style.configure("TableRow.TCheckbutton", background=TABLE_ROW)
-    style.map("TableRow.TCheckbutton", background=[("active", TABLE_ROW)])
+    style.map("TableRow.TCheckbutton", background=[("user2", SELECTED), ("user1", "#49403a"), ("active", TABLE_ROW)])
     if "PrifusCheck.indicator" not in style.element_names():
         window.checkbox_images = tuple(
             tk.PhotoImage(master=window, file=ASSETS / "icons" / f"{name}.png")

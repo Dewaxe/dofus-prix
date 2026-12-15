@@ -11,7 +11,7 @@ from tkinter import font, ttk
 from types import SimpleNamespace
 
 from . import APP_NAME, VERSION
-from .assets import APP_ICON, load_icons, round_icon, rounded_image
+from .assets import APP_ICON, favorite_stars, load_icons, round_icon, rounded_image
 from .catalog import fetch_icon, load_catalog, normalize, refresh_catalog
 from .chrome import (
     bind_top_resize, bind_window_drag, bind_window_rounding, remove_native_caption, restore_window_placement, set_app_id,
@@ -23,8 +23,10 @@ from .model import (
     total_quote,
 )
 from .scan import combine_readings, reading_parts, scan_frame
-from .theme import BORDER, RAISED, SURFACE, TEXT, WINE, configure_theme, dark_caption, dialog_shell, show_dialog
-from .widgets import Amount, MoneyLabel, Row, RowList, RowPrices, RowTitle, ScrollTable, ViewportTable
+from .theme import (
+    BORDER, GOLD, RAISED, SELECTED, SURFACE, TABLE_ROW, TEXT, WINE, configure_theme, dark_caption, dialog_shell, show_dialog,
+)
+from .widgets import Amount, FavoriteButton, MoneyLabel, Row, RowList, RowTitle, ScrollTable, ViewportTable
 from .windows import game_windows, watch
 
 
@@ -58,6 +60,7 @@ class App:
         self.legacy_history = {}
         self.ingredient_parts = None
         self.favorite_parts = ()
+        self.favorite_selection = None
         self.favorite_row_server = None
         self.favorite_recipe_server = None
         self.favorite_tab = None
@@ -76,6 +79,7 @@ class App:
         root.protocol("WM_DELETE_WINDOW", self.close)
         configure_theme(root)
         self.ui_icons = load_icons(root)
+        self.stars = favorite_stars(self.root)
         self.currency = self.ui_icons["kamas-compact"]
         self.large_currency = self.ui_icons["kamas"]
 
@@ -251,8 +255,9 @@ class App:
         self.refresh_button = GameButton(controls, "Actualiser", self.update_catalog)
         self.refresh_button.pack(side="right")
         self.catalog_list = RowList(
-            parent, (("Recette", 58), ("Prix", 108), ("Prix du craft", 106), ("Dernière lecture", 103)),
+            parent, (("Recette", 58), ("Prix", 108), ("Prix du craft", 106), ("Favori", 58)),
             self.catalog_row, self.currency, open_item=self.open_catalog_item,
+            stars=self.stars, toggle=self.toggle_catalog_favorite,
         )
         self.catalog_list.pack(fill="both", expand=True, padx=10)
         summary = ttk.Frame(parent, style="Surface.TFrame", padding=(12, 9))
@@ -260,22 +265,22 @@ class App:
         ttk.Label(summary, textvariable=self.catalog_count, style="Small.TLabel").pack(side="right")
 
     def build_favorites(self, parent):
-        self.favorite_tabs = Tabs(parent, ("Liste", "Recettes"), self.show_favorite_tab)
+        self.favorite_tabs = Tabs(parent, ("Liste", "Ingrédients"), self.show_favorite_tab)
         self.favorite_tabs.pack(fill="x")
         self.favorite_pages = {
             label: ttk.Frame(parent, style="Surface.TFrame", padding=(10, 8))
-            for label in ("Liste", "Recettes")
+            for label in ("Liste", "Ingrédients")
         }
         listing = self.favorite_pages["Liste"]
         self.favorite_list = ViewportTable(
-            listing, ("", "Objet", "Prix", "Prix du craft", "Dernière lecture", "Exclure"),
+            listing, ("", "Objet", "Prix", "Prix du craft", "Exclure"),
             self.build_favorite_row, self.render_favorite_row,
         )
         self.favorite_list.pack(fill="both", expand=True)
         self.favorite_hdv_total, self.favorite_craft_total, self.favorite_craft_remaining = self.build_totals(
             listing, ("Total HDV", "Total craft", "Total restant"),
         )
-        recipes = self.favorite_pages["Recettes"]
+        recipes = self.favorite_pages["Ingrédients"]
         self.favorite_recipe_list = self.build_ingredient_table(recipes, favorite=True)
         self.favorite_recipe_list.pack(fill="both", expand=True)
         self.favorite_recipe_total, self.favorite_recipe_remaining = self.build_totals(
@@ -349,7 +354,7 @@ class App:
         self.item_market.pack(anchor="e")
         self.item_lot_label = ttk.Label(prices, textvariable=self.item_lot, style="Small.TLabel")
         self.item_lot_label.pack(anchor="e")
-        self.favorite_button = GameButton(prices, "Ajouter aux favoris", self.toggle_favorite)
+        self.favorite_button = FavoriteButton(prices, self.stars, self.toggle_favorite)
         self.favorite_button.pack(anchor="e", pady=(4, 0))
 
         self.cost_cards = ttk.Frame(self.comparison, style="Surface.TFrame", padding=(12, 0, 12, 8))
@@ -420,8 +425,7 @@ class App:
         if not isinstance(row, int):
             name, item_id = row
             quote = self.get_prices(name, item_id).quote(1)
-            return Row(name, "", ((), self.to_amount(quote, lot_note(quote, 1)), Amount(),
-                                  relative_date(self.legacy_history[row])))
+            return Row(name, "", ((), self.to_amount(quote, lot_note(quote, 1)), Amount(), ""))
         item = self.catalog.items[row]
         name = item.name or f"Objet nº {item.id}"
         output, price, craft = self.item_costs(name, item.id, item)
@@ -433,12 +437,11 @@ class App:
             )
             if present
         )
-        seen = self.seen.get(row)
         note = lot_note(price, output) or (f"×{output}" if output > 1 else "")
         return Row(
             name, self.icon(item),
             (badges, self.to_amount(price, note), self.to_amount(craft),
-             relative_date(seen) if seen else UNKNOWN),
+             item.id in self.favorites if self.server.get() else ""),
         )
 
     def item_costs(self, name, item_id, item):
@@ -589,7 +592,7 @@ class App:
             if entry.server == self.server.get() and entry.part else None,
         ), row, 4, "")
         if viewport:
-            entry.price = table.add(RowPrices(table.body, self.currency, table.title_font, table.text_font), row, 5, "e")
+            entry.price = table.add_price(self.currency, row, 5)
         else:
             prices = table.add(ttk.Frame(table.body, style="TableRow.TFrame"), row, 5, "e")
             entry.price = MoneyLabel(prices, self.currency)
@@ -720,18 +723,23 @@ class App:
                 label.grid(row=index, column=2, sticky="w")
 
     def update_favorite_button(self):
-        item = self.resolve_item(self.name, self.item_id)
-        self.favorite_button.set_enabled(bool(item and self.server.get()))
-        self.favorite_button.set_label(
-            "Retirer des favoris" if item and item.id in self.favorites else "Ajouter aux favoris",
-        )
+        item = self.resolve_item(self.name, self.item_id) if self.name else None
+        self.favorite_button.update_state(bool(item and item.id in self.favorites), bool(item and self.server.get()))
 
     def toggle_favorite(self):
         item = self.resolve_item(self.name, self.item_id)
-        if item and self.server.get():
+        if item:
+            self.toggle_item_favorite(item)
+
+    def toggle_catalog_favorite(self, item_id):
+        self.toggle_item_favorite(self.catalog.items[item_id])
+
+    def toggle_item_favorite(self, item):
+        if self.server.get():
             name = item.name or f"Objet nº {item.id}"
             self.set_favorite(item.id, name, None if item.id in self.favorites else False)
             self.update_favorite_button()
+            self.catalog_list.refresh()
 
     def set_favorite(self, item_id, name, excluded):
         self.store.set_favorite(self.server.get(), item_id, name, excluded)
@@ -751,9 +759,10 @@ class App:
         entry = SimpleNamespace(data=None)
         entry.icon = table.add(ttk.Label(table.body, style="TableRow.TLabel"), row, 0)
         entry.title = table.add(RowTitle(table.body, table.title_font, 165), row, 1)
-        entry.price = table.add(RowPrices(table.body, self.currency, table.title_font, table.text_font), row, 2, "e")
-        entry.craft = table.add(RowPrices(table.body, self.currency, table.title_font, table.text_font), row, 3, "e")
-        entry.seen = table.add(ttk.Label(table.body, style="TableSmall.TLabel"), row, 4, "")
+        entry.price = table.add_price(self.currency, row, 2)
+        entry.craft = table.add_price(self.currency, row, 3)
+        entry.hovered = False
+        entry.backdrop = table.backdrop
         entry.excluded = tk.BooleanVar(table)
 
         def open_item(_):
@@ -766,11 +775,39 @@ class App:
             if server == self.server.get() and item_id in self.favorites:
                 self.set_favorite(item_id, name, entry.excluded.get())
 
-        entry.title.bind("<Button-1>", open_item)
         entry.checkbox = table.add(TableCheckbutton(
             table.body, variable=entry.excluded, command=exclude,
-        ), row, 5, "")
+        ), row, 4, "")
+
+        def select(_):
+            table.canvas.focus_set()
+            self.favorite_selection = entry.data[:2]
+            for slot in table.slots:
+                if slot.controls.data:
+                    self.paint_favorite_row(slot.controls)
+
+        def hover(event):
+            entry.hovered = event.type == tk.EventType.Enter
+            if entry.data:
+                self.paint_favorite_row(entry)
+
+        table.body.bind("<Enter>", hover)
+        table.body.bind("<Leave>", hover)
+        for widget in (table.body, entry.backdrop, entry.icon, entry.title, entry.price, entry.craft):
+            widget.configure(cursor="hand2")
+            widget.bind("<Button-1>", select)
+            widget.bind("<Double-Button-1>", open_item)
         return entry
+
+    def paint_favorite_row(self, entry):
+        selected = self.favorite_selection == entry.data[:2]
+        color = SELECTED if selected else "#49403a" if entry.hovered else TABLE_ROW
+        entry.backdrop.row_color = color
+        entry.backdrop.itemconfigure("all", fill=color)
+        for cell in (entry.icon, entry.title, entry.price, entry.craft):
+            cell.configure(background=color)
+        entry.title.itemconfigure(entry.title.text, fill=GOLD if selected else TEXT)
+        entry.checkbox.state(["user2" if selected else "!user2", "user1" if entry.hovered else "!user1"])
 
     def render_favorite_row(self, table, entry, data):
         _, item_id, name, skip, item, recipe, output, price, craft = data
@@ -787,12 +824,7 @@ class App:
             entry.excluded.set(skip)
         entry.price.show(self.to_amount(price))
         entry.craft.show(self.to_amount(craft, empty="Sans recette" if recipe is False else "Incomplet"))
-        reading_ids = [item_id, *(part_id for _, part_id, _ in recipe[1])] if recipe else [item_id]
-        reading_date = min((self.seen[part_id] for part_id in reading_ids if part_id in self.seen), default=None)
-        caption = relative_date(reading_date)
-        if getattr(entry.seen, "displayed_text", None) != caption:
-            entry.seen.configure(text=caption)
-            entry.seen.displayed_text = caption
+        self.paint_favorite_row(entry)
 
     def draw_favorites(self):
         self.favorite_draw_job = None

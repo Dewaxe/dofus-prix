@@ -1,6 +1,6 @@
 # Prifus
 
-Prifus 0.07.18 est une application Windows pour comparer le prix d’achat d’un objet dans Dofus 3 avec le coût de sa fabrication.
+Prifus 0.08 est une application Windows pour comparer le prix d’achat d’un objet dans Dofus 3 avec le coût de sa fabrication.
 
 ## Comparer les coûts
 
@@ -10,7 +10,7 @@ Le calcul achète la quantité requise lorsqu'une combinaison de lots le permet.
 
 Le **Prix du craft** couvre la recette complète. Le **Prix du craft restant** déduit le stock saisi dans la colonne **Possédé**. Cochez **Tout** pour renseigner directement la quantité requise. L'économie compare le prix d'achat au prix du craft complet. Le total est marqué **Incomplet** dès qu'un prix nécessaire est inconnu.
 
-Ajoutez un objet à vos **Favoris** depuis sa fiche. Dans **Liste**, la colonne **Dernière lecture** affiche la plus ancienne des dernières lectures disponibles pour l'objet et les ingrédients de sa recette. Pour les recettes qui produisent plusieurs exemplaires, la comparaison porte sur une fabrication. Cochez **Exclure** pour retirer l'objet des totaux et ses ingrédients de l'onglet **Recettes**. Le **Total craft** dans **Liste** et le **Total à acheter** dans **Recettes** couvrent les quantités requises regroupées. Le **Total restant** déduit le stock une fois par ingrédient. Les favoris et le stock sont conservés par serveur.
+Cliquez sur l’étoile du catalogue ou de la fiche pour ajouter ou supprimer un favori. Le catalogue reste trié par dernière lecture, de la plus récente à la plus ancienne. À partir de 24 h, les infobulles indiquent le nombre de jours entiers. Dans le catalogue et la liste des favoris, un clic sélectionne la ligne et un double-clic ouvre la fiche. Pour les recettes qui produisent plusieurs exemplaires, la comparaison porte sur une fabrication. Cochez **Exclure** pour retirer l'objet des totaux et ses ingrédients de l'onglet **Ingrédients**. Le **Total craft** dans **Liste** et le **Total à acheter** dans **Ingrédients** couvrent les quantités requises regroupées. Le **Total restant** déduit le stock une fois par ingrédient. Les favoris et le stock sont conservés par serveur.
 
 Le catalogue français de la version stable publiée par [Dofusdude](https://github.com/dofusdude/dofus3-main) fournit les objets, les recettes et les quantités. Le premier lancement nécessite Internet. Les lancements suivants peuvent utiliser le catalogue enregistré localement. Les icônes proviennent du [service d'images de Dofusdude](https://docs.dofusdu.de/dofus3/v1/) et sont mises en cache à leur premier affichage. Les données et les illustrations du jeu appartiennent à Ankama.
 
