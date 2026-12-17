@@ -8,6 +8,30 @@ from prifus.widgets import Amount, RowPrices, RowTitle, ViewportTable
 
 
 class ViewportTableTest(unittest.TestCase):
+    def test_slide_reverses_without_resetting_position(self):
+        from prifus.motion import slide
+
+        root = self.create_root(400, 300)
+        viewport = ttk.Frame(root)
+        viewport.pack(fill="both", expand=True)
+        pages = {name: ttk.Frame(viewport) for name in ("A", "B", "C")}
+        slide(pages, None, "A")
+        root.update()
+        slide(pages, "A", "B")
+        root.after(110, root.quit)
+        root.mainloop()
+        offset = float(pages["A"].place_info()["relx"])
+        self.assertTrue(-1 < offset < 0)
+        slide(pages, "B", "A")
+        self.assertAlmostEqual(float(pages["A"].place_info()["relx"]), offset)
+        slide(pages, "A", "C")
+        root.after(500, root.quit)
+        root.mainloop()
+        self.assertFalse(pages["A"].winfo_ismapped())
+        self.assertFalse(pages["B"].winfo_ismapped())
+        self.assertEqual(pages["C"].winfo_x(), 0)
+        self.assertIsNone(viewport._motion_job)
+
     def create_root(self, width, height):
         try:
             root = tk.Tk()

@@ -18,6 +18,27 @@ SW_SHOWMAXIMIZED = 3
 WPF_RESTORETOMAXIMIZED = 0x0002
 
 
+def composite_children(widget, enabled):
+    """Buffer a moving Tk subtree so Windows presents its children together."""
+    if sys.platform != "win32":
+        return
+    hwnd = widget.winfo_id()
+    user = ctypes.windll.user32
+    get_style = user.GetWindowLongW
+    set_style = user.SetWindowLongW
+    get_style.argtypes = (wintypes.HWND, ctypes.c_int)
+    set_style.argtypes = (wintypes.HWND, ctypes.c_int, wintypes.LONG)
+    extended_style = -20
+    composited = 0x02000000  # WS_EX_COMPOSITED
+    style = get_style(hwnd, extended_style)
+    if enabled and not style & composited:
+        widget._buffered = bool(set_style(hwnd, extended_style, style | composited)
+                                or get_style(hwnd, extended_style) & composited)
+    elif not enabled and getattr(widget, "_buffered", False):
+        set_style(hwnd, extended_style, style & ~composited)
+        widget._buffered = False
+
+
 class WindowPlacement(ctypes.Structure):
     _fields_ = (
         ("length", wintypes.UINT),

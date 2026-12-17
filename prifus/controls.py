@@ -313,6 +313,7 @@ class Tabs(tk.Canvas):
         self.hover = None
         self.font = font.Font(root=parent, family="Montserrat Medium", size=-14)
         self.widths = [tracked_width(self.font, label.upper(), TAB_SPACING) + 52 for label in self.labels]
+        self.strips = {}
         self.surface_key = None
         self.bind("<Configure>", self.draw)
         self.bind("<Motion>", self.move)
@@ -368,7 +369,11 @@ class Tabs(tk.Canvas):
         for label, left, right in self.slots():
             state = "active" if label == self.active else "hover" if label == hover else "inactive"
             slots.append((state, left, right))
-        self.strip = tab_strip(self, width, height, slots)
+        if self.surface_key and self.surface_key[:2] != key[:2]:
+            self.strips.clear()
+        if key not in self.strips:
+            self.strips[key] = tab_strip(self, width, height, slots)
+        self.strip = self.strips[key]
         self.surface_key = key
         self.delete("all")
         self.create_image(0, 0, anchor="nw", image=self.strip)
@@ -553,7 +558,7 @@ class InlineDialog(tk.Frame):
         if self.motion:
             start = self.progress
             animate(self, lambda t: self.render_motion(start * (1 - t)),
-                    lambda: self.finish_close(callback), duration=.14)
+                    lambda: self.finish_close(callback), duration=max(.04, .21 * start))
         else:
             self.finish_close(callback)
 
