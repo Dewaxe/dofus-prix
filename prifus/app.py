@@ -22,7 +22,8 @@ from .model import (
     LOTS, UNKNOWN, Prices, Quote, Recipe, ServerHasPrices, Store, clean_name, format_amount, key, relative_date,
     total_quote,
 )
-from .motion import release, slide
+from .motion import animate, release, slide
+from .overlay import Overlay
 from .scan import combine_readings, reading_parts, scan_frame
 from .palette import colors
 from .theme import configure_theme, dark_caption, dialog_shell, show_dialog
@@ -89,6 +90,7 @@ class App:
         self.catalog_count = tk.StringVar(root)
         self.item_lot = tk.StringVar(root)
 
+        self.pending_sheet = None
         self.sheet_origin = None
         root.bind("<Tab>", self.page_focus, add="+")
         root.bind("<Shift-Tab>", lambda e: self.page_focus(e, True), add="+")
@@ -258,6 +260,8 @@ class App:
         if self.active_tab:
             self.sheet_origin = None
             self.root.focus_set()
+        if label == "Fiche" and self.pending_sheet:
+            self.display(self.name, self.item_id)
         slide(self.pages, self.active_tab, label)
         self.tabs.set_active(label)
         self.active_tab = label
@@ -274,9 +278,12 @@ class App:
         self.catalog_list = RowList(
             parent, (("Recette", 58), ("Prix", 108), ("Prix du craft", 106), ("Favori", 58)),
             self.catalog_row, self.currency, open_item=self.open_catalog_item,
+            select_item=self.prepare_catalog_item,
             stars=self.stars, toggle=self.toggle_catalog_favorite,
         )
         self.catalog_list.pack(fill="both", expand=True, padx=10)
+        self.catalog_list.canvas.bind("<Motion>", self.queue_sheet, add="+")
+        self.catalog_list.canvas.bind("<Leave>", self.queue_sheet, add="+")
         summary = ttk.Frame(parent, style="Surface.TFrame", padding=(12, 9))
         summary.pack(fill="x")
         ttk.Label(summary, textvariable=self.catalog_count, style="Small.TLabel").pack(side="right")
@@ -385,6 +392,9 @@ class App:
             table = ViewportTable(parent, headings, self.build_ingredient_row, self.render_ingredient_row)
         else:
             table = ScrollTable(parent, headings)
+            table.pool = []
+            table.entries = []
+            table.after_idle(self.reserve_ingredients, table, 8)
         table.select_part = self.select_favorite_ingredient if favorite else self.select_ingredient
         table.parts = None
         table.validate_quantity = (table.register(lambda value: not value or (
@@ -468,6 +478,30 @@ class App:
     def to_amount(quote, note="", *, empty=UNKNOWN):
         return Amount(quote.value, note, empty=empty, market=quote.market, date=quote.date)
 
+    def queue_sheet(self, event):
+        listing = self.catalog_list
+        row = listing.hover
+        if row == getattr(listing, "warming", None):
+            return
+        listing.warming = row
+        if getattr(listing, "warm_job", None):
+            listing.after_cancel(listing.warm_job)
+            listing.warm_job = None
+        if row is not None:
+            listing.warm_job = listing.after(90, self.prepare_catalog_item, row)
+
+    def prepare_catalog_item(self, row):
+        if (not isinstance(row, int) or self.active_tab != "Catalogue"
+                or not self.catalog or row not in self.catalog.items):
+            return
+        item = self.catalog.items[row]
+        name = item.name or f"Objet nº {row}"
+        # Lay out the selected recipe while the catalogue still covers it.
+        # A single click must not change the last opened item.
+        if self.pending_sheet != (name, row):
+            self.pending_sheet = (name, row)
+            self.render_sheet(name, row)
+
     def open_catalog_item(self, row):
         if isinstance(row, int):
             item = self.catalog.items[row]
@@ -477,10 +511,10 @@ class App:
 
     def open_item(self, name, item_id):
         origin = self.active_tab
+        self.display(name, item_id)
         self.show_page("Fiche")
         if origin in ("Catalogue", "Favoris"):
             self.sheet_origin = origin
-        self.display(name, item_id)
 
     def return_from_sheet(self, _event):
         if self.sheet_origin and self.active_tab == "Fiche" and not self.root.grab_current():
@@ -515,14 +549,23 @@ class App:
         return old_recipe
 
     def display(self, name, item_id=None, highlight=None):
+        self.pending_sheet = None
         changed = (name, item_id) != (self.name, self.item_id)
         self.name, self.item_id = name, item_id
         if changed:
             self.selected_part = None
+        parts = self.ingredient_parts = self.render_sheet(name, item_id)
+        if highlight is not None:
+            self.selected_part = next(((part, part_id) for part, part_id, _ in parts if part_id == highlight), None)
+        if self.selected_part not in {(part, part_id) for part, part_id, _ in parts}:
+            self.selected_part = None
+        self.paint_ingredients()
+
+    def render_sheet(self, name, item_id):
         if not name:
             self.comparison.pack_forget()
             self.empty.place(relx=.5, rely=.43, anchor="center")
-            return
+            return ()
         self.empty.place_forget()
         self.comparison.pack(fill="both", expand=True)
         item = self.resolve_item(name, item_id)
@@ -532,7 +575,7 @@ class App:
             metadata.append(f"Niveau {item.level}")
         if item and item.kind:
             metadata.append(item.kind)
-        self.update_favorite_button()
+        self.favorite_button.update_state(bool(item and item.id in self.favorites), bool(item and self.server.get()))
         recipe = self.recipe_for(name, item_id, item)
         parts = recipe[1] if recipe else ()
         output, price, full = self.item_costs(name, item_id, item)
@@ -541,7 +584,6 @@ class App:
         self.item_lot_label.pack_forget()
         if self.item_lot.get():
             self.item_lot_label.pack(anchor="e")
-        self.ingredient_parts = parts
         self.update_ingredient_table(self.table, parts)
         if recipe is False:
             caption = ""
@@ -550,24 +592,20 @@ class App:
             count = len(parts)
             caption = "Recette indisponible" if recipe is None else f"{count} ingrédient" + ("s" if count != 1 else "")
             self.cost_cards.pack(anchor="e")
-            self.update_craft_totals(price, full, recipe)
+            self.update_craft_totals(price, full, recipe, parts)
         self.heading.show(name, " · ".join(metadata), caption)
         if parts:
             self.table.grid()
         else:
             self.table.grid_remove()
         self.comparison.rowconfigure(2, weight=1 if parts else 0)
-        if highlight is not None:
-            self.selected_part = next(((part, part_id) for part, part_id, _ in parts if part_id == highlight), None)
-        if self.selected_part not in {(part, part_id) for part, part_id, _ in parts}:
-            self.selected_part = None
-        self.paint_ingredients()
+        return parts
 
-    def update_craft_totals(self, price, full, recipe):
+    def update_craft_totals(self, price, full, recipe, parts):
         best = self.best.get()
         if recipe and best:
-            full = self.ingredients_cost(self.ingredient_parts, best=True)
-        remaining = self.ingredients_cost(self.ingredient_parts, remaining=True, best=best) if recipe else Quote()
+            full = self.ingredients_cost(parts, best=True)
+        remaining = self.ingredients_cost(parts, remaining=True, best=best) if recipe else Quote()
         for label, quote in zip(self.cost_labels, (full, remaining)):
             self.show_quote(label, quote, "Item", empty="Incomplet")
         savings = self.cost_labels[2]
@@ -697,11 +735,31 @@ class App:
         else:
             self.show_quote(entry.price, quote, "Row")
 
+    def reserve_ingredients(self, table, count):
+        for row in range(len(table.pool), count):
+            first = len(table.rows)
+            entry = self.build_ingredient_row(table, row)
+            entry.cells = (entry.backdrop, *table.rows[first:])
+            table.pool.append(entry)
+            for cell in entry.cells:
+                cell.grid_remove()
+            table.body.rowconfigure(row, minsize=0)
+
     def update_ingredient_table(self, table, parts):
         if table.parts != parts:
-            table.clear()
+            self.reserve_ingredients(table, len(parts))
+            previous = len(table.entries)
+            for row in range(min(previous, len(parts)), max(previous, len(parts))):
+                visible = row < len(parts)
+                for cell in table.pool[row].cells:
+                    if visible:
+                        cell.grid()
+                    else:
+                        cell.grid_remove()
+                table.body.rowconfigure(row, minsize=56 if visible else 0)
+            table.canvas.yview_moveto(0)
             table.parts = parts
-            table.entries = [self.build_ingredient_row(table, row) for row in range(len(parts))]
+            table.entries = table.pool[:len(parts)]
         for part, entry in zip(parts, table.entries):
             self.render_ingredient_row(table, entry, part)
 
@@ -714,7 +772,7 @@ class App:
             self.update_ingredient_table(self.table, self.ingredient_parts)
             item = self.resolve_item(self.name, self.item_id)
             _, price, full = self.item_costs(self.name, self.item_id, item)
-            self.update_craft_totals(price, full, True)
+            self.update_craft_totals(price, full, True, self.ingredient_parts)
         self.refresh_favorites()
 
     def select_ingredient(self, part):
@@ -785,24 +843,35 @@ class App:
             cx, cy = icon.coords(icon.art)
         else:
             cx, cy = icon.winfo_width() / 2, icon.winfo_height() / 2
-        left = icon.winfo_rootx() + cx - 40
-        top = icon.winfo_rooty() + cy - banner.winfo_reqheight() / 2 - dialog.header.winfo_reqheight()
-
-        def move(progress):
-            px = round(left + (x + (width-w)/2 - left) * progress)
-            py = round(top + (y + (height-h)/2 - top) * progress)
-            host.geometry(f"{w}x{h}+{px}+{py}")
-            host.attributes("-alpha", progress)
-            shade.attributes("-alpha", .55 * progress)
-
-        move(0)
+        center = icon.winfo_rootx() + cx, icon.winfo_rooty() + cy
+        host.geometry(f"{w}x{h}+{x + (width-w)//2}+{y + (height-h)//2}")
+        shade.attributes("-alpha", .01)
         shade.deiconify()
         host.deiconify()
-        dialog.open(close, motion=move)
-        if sys.platform == "win32":
-            host.after_idle(lambda: bind_window_rounding(host, radius=dialog.header.radius))
+        dialog.open(close)
         host.lift()
+        host.attributes("-alpha", .01)
         host.after_idle(host.lift)
+        # Native children finish painting after mapping. Capture the panel only
+        # once the price labels and the icon have been drawn.
+        host.update()
+        if not host.winfo_exists() or dialog.closing:
+            return
+        if sys.platform == "win32":
+            bind_window_rounding(host, radius=dialog.header.radius)
+        layer = dialog._overlay = Overlay.capture(host, visible=False)
+
+        def move(progress):
+            shade.attributes("-alpha", .55 * progress)
+            if layer and progress < 1 and layer.zoom(progress, center):
+                host.attributes("-alpha", 0)
+            else:
+                host.attributes("-alpha", progress)
+                if layer:
+                    layer.hide()
+
+        dialog.motion = move
+        animate(dialog, dialog.render_motion)
 
     def select_favorite_ingredient(self, part):
         self.favorite_selected_part = None if self.favorite_selected_part == part else part
@@ -1115,10 +1184,14 @@ class App:
             banner = getattr(self, "lot_banner", None)
             if banner and banner.winfo_exists():
                 banner.itemconfigure(banner.art, image=self.icon(banner.item, full_size=True))
-            if self.name:
+            if self.pending_sheet:
+                name, row = self.pending_sheet
+                self.show_item_art(self.resolve_item(name, row))
+                self.update_ingredient_table(self.table, self.table.parts)
+            elif self.name:
                 item = self.resolve_item(self.name, self.item_id)
                 self.show_item_art(item)
-            if self.ingredient_parts is not None:
+            if self.ingredient_parts is not None and not self.pending_sheet:
                 self.update_ingredient_table(self.table, self.ingredient_parts)
             self.favorite_list.refresh()
             self.favorite_recipe_list.refresh()
@@ -1146,6 +1219,7 @@ class App:
         for window, _ in self.prepared.values():
             window.destroy()
         self.prepared.clear()
+        self.pending_sheet = None
         self.load_theme(name)
         self.queue_preparation()
         self.active_tab = self.favorite_tab = None

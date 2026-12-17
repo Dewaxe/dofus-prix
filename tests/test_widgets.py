@@ -44,6 +44,7 @@ class ViewportTableTest(unittest.TestCase):
         root.mainloop()
         layer = viewport._overlay
         offset = layer.offset
+        self.assertTrue(layer.buffer)
         self.assertTrue(-layer.width < offset < 0)
         slide(pages, "B", "A")
         self.assertEqual(viewport._overlay.offset, offset)
@@ -96,6 +97,71 @@ class ViewportTableTest(unittest.TestCase):
                     self.assertFalse(gdi.PtInRegion(region, x, y))
         finally:
             gdi.DeleteObject(region)
+
+    @unittest.skipUnless(sys.platform == "win32", "Native price zoom")
+    def test_price_zoom_moves_and_scales_from_icon_center(self):
+        from unittest.mock import patch
+        from prifus.overlay import Overlay
+
+        layer = Overlay()
+        layer.width, layer.height = 300, 250
+        layer.x, layer.y = 400, 200
+        layer.buffer = 1
+        with patch("prifus.overlay.stretch", return_value=True), patch.object(layer, "paint") as paint:
+            layer.zoom(0, (90, 50))
+            paint.assert_called_with(1, 72, 35, 36, 30)
+            layer.zoom(.5, (90, 50))
+            middle = paint.call_args
+            self.assertEqual(middle.args[-2:], (168, 140))
+            layer.zoom(1, (90, 50))
+            paint.assert_called_with(1, 400, 200, 300, 250)
+            layer.zoom(.5, (90, 50))
+            self.assertEqual(paint.call_args, middle)
+
+    def test_prepared_catalog_sheets_reuse_rows_without_changing_stock(self):
+        from pathlib import Path
+        from unittest.mock import patch
+        from prifus.app import App, Store
+        from prifus.catalog import Catalog
+
+        root = self.create_root(650, 820)
+        store = Store(Path(":memory:"))
+        self.addCleanup(store.close)
+        with patch.object(App, "run_job"), patch.object(App, "configure_window_header"), patch("prifus.app.Thread"):
+            with patch.object(App, "apply_icons"), patch.object(App, "refresh_relative_dates"):
+                app = App(root, store, Path("."))
+            app.server.set("A")
+            app.use_catalog(Catalog({
+                "version": "test",
+                "items": [(i, name, 1, "", None) for i, name in enumerate(
+                    ("Arc", "Bois", "Pierre", "Anneau"), 1)],
+                "recipes": [(1, 1, [(2, 4)]), (4, 1, [(3, 5), (2, 2)])],
+            }))
+            app.stock = {"id:2": 3, "id:3": 1}
+            app.show_page("Catalogue")
+            root.update()
+            app.prepare_catalog_item(1)
+            self.assertFalse(app.name)
+            row = app.table.entries[0]
+            self.assertEqual(row.owned.get(), "3")
+            app.open_catalog_item(1)
+            app.return_from_sheet(None)
+            app.prepare_catalog_item(4)
+            self.assertEqual(app.name, "Arc")
+            app.show_page("Fiche")
+            self.assertEqual(row.part, ("Bois", 2, 4))
+            app.show_page("Catalogue")
+            for identifier in (2, 4):
+                app.prepare_catalog_item(identifier)
+                app.open_catalog_item(identifier)
+                root.update()
+                self.assertEqual(len(app.table.entries), 0 if identifier == 2 else 2)
+                app.return_from_sheet(None)
+            self.assertIs(app.table.entries[0], row)
+            self.assertEqual(row.part, ("Pierre", 3, 5))
+            self.assertEqual(row.owned.get(), "1")
+            self.assertEqual(app.stock, {"id:2": 3, "id:3": 1})
+            self.assertEqual(store.inventory("A"), {})
 
     def test_sheet_prices_selection_and_lots(self):
         from pathlib import Path

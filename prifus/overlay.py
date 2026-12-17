@@ -18,12 +18,15 @@ if sys.platform == "win32":
     gdi = c.WinDLL("gdi32")
     I, H, P = c.c_int, w.HANDLE, c.c_void_p
     get_dc = bind(user, "GetDCEx", H, H, H, w.DWORD)
+    position = bind(user, "SetWindowPos", I, H, H, I, I, I, I, w.UINT)
     release = bind(user, "ReleaseDC", I, H, H)
     pixel = bind(gdi, "GetPixel", w.DWORD, H, I, I)
     memory_dc = bind(gdi, "CreateCompatibleDC", H, H)
     bitmap = bind(gdi, "CreateCompatibleBitmap", H, H, I, I)
     select = bind(gdi, "SelectObject", H, H, H)
     copy = bind(gdi, "BitBlt", I, H, I, I, I, I, H, I, I, w.DWORD)
+    stretch = bind(gdi, "StretchBlt", I, H, I, I, I, I, H, I, I, I, I, w.DWORD)
+    stretch_mode = bind(gdi, "SetStretchBltMode", I, H, I)
     delete = bind(gdi, "DeleteObject", I, H)
     delete_dc = bind(gdi, "DeleteDC", I, H)
     create = bind(user, "CreateWindowExW", H, w.DWORD, w.LPCWSTR, w.LPCWSTR,
@@ -37,15 +40,15 @@ if sys.platform == "win32":
 
 
 class Overlay:
-    hwnd = dc = image = None
+    hwnd = dc = image = buffer = surface = None
     hidden = False
 
     @classmethod
-    def capture(cls, widget):
+    def capture(cls, widget, *, visible=True):
         if sys.platform != "win32" or not widget.winfo_viewable():
             return None
         layer = cls()
-        if layer.prepare(widget):
+        if layer.prepare(widget, visible):
             return layer
         layer.close()
         return None
@@ -55,7 +58,7 @@ class Overlay:
         return (view.winfo_viewable() and view.winfo_rootx() == self.x and view.winfo_rooty() == self.y
                 and view.winfo_width() == self.width and view.winfo_height() == self.height)
 
-    def prepare(self, widget):
+    def prepare(self, widget, visible):
         self.widget = widget
         self.width, self.height = widget.winfo_width(), widget.winfo_height()
         self.x, self.y = widget.winfo_rootx(), widget.winfo_rooty()
@@ -78,10 +81,48 @@ class Overlay:
         # LAYERED | TRANSPARENT | NOACTIVATE | TOOLWINDOW, owned WS_POPUP.
         self.hwnd = create(0x080800A0, "STATIC", None, 0x80000000,
                            self.x, self.y, self.width, self.height, window_handle(root), None, None, None)
-        if not self.hwnd or not self.paint():
+        if not self.hwnd:
             return False
-        show(self.hwnd, 4)  # SW_SHOWNOACTIVATE
-        return True
+        self.pinned = bool(root.attributes("-topmost"))
+        self.hidden = not visible
+        return not visible or self.paint(self.dc, self.x, self.y, self.width, self.height)
+
+    def allocate(self, width):
+        self.buffer = memory_dc(self.dc)
+        self.surface = bitmap(self.dc, width, self.height)
+        return self.buffer and self.surface and select(self.buffer, self.surface)
+
+    def load_pages(self, direction):
+        if not self.allocate(self.width * 2):
+            return False
+        self.origin = self.width if direction > 0 else 0
+        if not copy(self.buffer, self.origin, 0, self.width, self.height, self.dc, 0, 0, 0x00CC0020):
+            return False
+        root = self.widget.winfo_toplevel()
+        source = get_dc(root.winfo_id(), None, 2)
+        if not source:
+            return False
+        try:
+            return copy(self.buffer, self.width - self.origin, 0, self.width, self.height, source,
+                        self.x - root.winfo_rootx(), self.y - root.winfo_rooty(), 0x00CC0020)
+        finally:
+            release(root.winfo_id(), source)
+
+    def scroll(self, offset):
+        self.paint(self.buffer, self.x, self.y, self.width, self.height, self.origin - offset)
+
+    def zoom(self, progress, center):
+        if not self.buffer:
+            if not self.allocate(self.width):
+                return False
+            stretch_mode(self.buffer, 4)  # HALFTONE
+        scale = .12 + .88 * progress
+        width, height = round(self.width * scale), round(self.height * scale)
+        left = round((center[0] - width / 2) * (1 - progress) + self.x * progress)
+        top = round((center[1] - height / 2) * (1 - progress) + self.y * progress)
+        if not stretch(self.buffer, 0, 0, width, height, self.dc, 0, 0, self.width, self.height, 0x00CC0020):
+            return False
+        return self.paint(self.buffer, left, top, width, height)
 
     def background_ready(self):
         # A Tk idle callback can precede WM_PAINT. Check the client surface,
@@ -97,13 +138,19 @@ class Overlay:
         finally:
             release(hwnd, source)
 
-    def paint(self):
-        size = w.SIZE(self.width, self.height)
-        dest = w.POINT(self.x, self.y)
-        src = w.POINT(0, 0)
+    def paint(self, dc, x, y, width, height, offset=0):
+        size = w.SIZE(width, height)
+        dest = w.POINT(x, y)
+        src = w.POINT(offset, 0)
         blend = (c.c_ubyte * 4)(0, 0, 255, 0)
-        return update(self.hwnd, None, c.byref(dest), c.byref(size), self.dc,
-                      c.byref(src), 0, blend, 2)
+        if not update(self.hwnd, None, c.byref(dest), c.byref(size), dc, c.byref(src), 0, blend, 2):
+            return False
+        if self.hidden or not getattr(self, "shown", False):
+            show(self.hwnd, 4)  # SW_SHOWNOACTIVATE
+            position(self.hwnd, -1 if self.pinned else 0, 0, 0, 0, 0, 0x13)
+            self.shown = True
+        self.hidden = False
+        return True
 
     def hide(self):
         if not self.hidden:
@@ -135,6 +182,11 @@ class Overlay:
     def close(self):
         if self.hwnd:
             destroy(self.hwnd)
+        if self.buffer:
+            delete_dc(self.buffer)
+        if self.surface:
+            delete(self.surface)
+        self.buffer = self.surface = None
         if self.dc:
             delete_dc(self.dc)
         if self.image:

@@ -99,7 +99,7 @@ def reveal_from(dialog, button):
 
 def finish_dialog(dialog, done):
     layer = getattr(dialog, "_overlay", None)
-    if not layer or layer.hidden:
+    if not layer or layer.hidden or layer.widget is not dialog._root():
         done()
         return
     # Keep the last complete frame until Tk has processed the expose events
@@ -137,7 +137,7 @@ def slide(pages, previous, label):
     order = list(pages)
     backward = order.index(label) < order.index(previous)
     layer = getattr(container, "_overlay", None)
-    if layer and page not in layer.pair:
+    if layer and (page not in layer.pair or not layer.buffer):
         release(container)
         layer = None
     if not layer:
@@ -148,17 +148,33 @@ def slide(pages, previous, label):
         layer.pair = old, page
         layer.direction = 1 if backward else -1
         layer.offset = 0
-    # The destination paints once behind the stationary outgoing image.
-    # Reversing restores that image before raising its live controls.
-    layer.pair[1].lift()
+        page.lift()
+        watch(container)
+
+        def ready():
+            container._motion_job = None
+            # Process pending native paint events as well as Tk layout. Another
+            # navigation or a theme rebuild can supersede this request meanwhile.
+            page.update()
+            if container._overlay is not layer:
+                return
+            if not layer.aligned() or not layer.load_pages(layer.direction):
+                release(container)
+                return
+            scroll_pages(container, layer, page)
+
+        container._motion_job = container.after(1, ready)
+        return
+    scroll_pages(container, layer, page)
+
+
+def scroll_pages(container, layer, page):
     start = layer.offset
     end = 0 if page is layer.pair[0] else layer.width * layer.direction
 
     def move(progress):
         layer.offset = round(start + (end - start) * progress)
-        left = max(0, layer.offset)
-        right = layer.width + min(0, layer.offset)
-        layer.mask((left, 0, right, layer.height), 0, False)
+        layer.scroll(layer.offset)
 
     def finish():
         page.lift()
