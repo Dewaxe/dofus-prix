@@ -4,24 +4,11 @@ import tkinter as tk
 from ctypes import wintypes
 from tkinter import font, ttk
 
-from .assets import ASSETS, register_fonts
-
-
-BACKGROUND = "#1c1b1a"
-SURFACE = "#252321"
-SUNKEN = "#191817"
-RAISED = "#302c29"
-CONTROL = "#3e3936"
-BORDER = "#524b45"
-WINE = "#763945"
-TEXT = "#f4ede6"
-MUTED = "#c5b9b0"
-DIM = "#a99c92"
-GOLD = "#f4c985"
-POSITIVE = "#a9d57d"
-NEGATIVE = "#f48e85"
-SELECTED = "#534031"
-TABLE_ROW = "#353230"
+from .assets import checkbox_images, register_fonts
+from .palette import (
+    BACKGROUND, BORDER, CONTROL, DIM, FOCUS, GOLD, MUTED, NEGATIVE, POSITIVE,
+    RAISED, ROW_HOVER, SUNKEN, SURFACE, TABLE_ROW, TEXT, WINE, scale,
+)
 
 
 def configure_theme(window):
@@ -47,33 +34,29 @@ def configure_theme(window):
     style.configure("Section.TLabel", background=SURFACE, font=(family, 11))
     style.configure("EmptyHeading.TLabel", background=SURFACE, font=(family, 15))
     style.configure("AmountLabel.TLabel", background=RAISED, foreground=MUTED, font=(family, 9))
-    style.configure("Amount.TLabel", background=RAISED, foreground=GOLD, font=(family, 16))
+    style.configure("Amount.TLabel", background=RAISED, foreground=TEXT, font=(family, 16))
     style.configure("Estimated.TLabel", background=RAISED, foreground=MUTED, font=(family, 15))
     style.configure("Savings.TLabel", background=RAISED, foreground=TEXT, font=(family, 15))
     style.configure("Positive.TLabel", background=RAISED, foreground=POSITIVE, font=(family, 15))
     style.configure("Negative.TLabel", background=RAISED, foreground=NEGATIVE, font=(family, 15))
     style.configure("Incomplete.TLabel", background=RAISED, foreground=MUTED, font=(family, 14))
     style.configure("DetailAmount.TLabel", background=SUNKEN, foreground=MUTED, font=(family, 10))
-    style.configure("MarketAmount.TLabel", background=SUNKEN, foreground=GOLD, font=(family, 11))
-    style.configure("ItemPrice.TLabel", background=SURFACE, foreground=GOLD, font=(family, 12))
+    style.configure("MarketAmount.TLabel", background=SUNKEN, foreground=TEXT, font=(family, 11))
+    style.configure("ItemPrice.TLabel", background=SURFACE, foreground=TEXT, font=(family, 12))
     style.configure("ItemAverage.TLabel", background=SURFACE, foreground=MUTED, font=(family, 10))
     style.configure("Small.TLabel", background=SURFACE, foreground=MUTED, font=(family, 9))
     for role, background, size in (("Item", SURFACE, 12), ("Row", TABLE_ROW, 10), ("Card", RAISED, 16)):
-        style.configure(f"{role}Market.TLabel", background=background, foreground=GOLD, font=(family, size))
-        style.configure(f"{role}Estimate.TLabel", background=background, foreground="#b7b7b7", font=(family, size))
+        style.configure(f"{role}Market.TLabel", background=background, foreground=TEXT, font=(family, size))
+        style.configure(f"{role}Estimate.TLabel", background=background, foreground=MUTED, font=(family, size))
     style.configure("TableRow.TFrame", background=TABLE_ROW)
     style.configure("TableRow.TLabel", background=TABLE_ROW)
     style.configure("TableSmall.TLabel", background=TABLE_ROW, foreground=MUTED, font=(family, 9))
+    for role in ("TableRow.TLabel", "TableSmall.TLabel", "TableRow.TFrame", "RowMarket.TLabel", "RowEstimate.TLabel"):
+        style.map(role, background=[("user1", ROW_HOVER)])
     style.configure("TableRow.TCheckbutton", background=TABLE_ROW)
-    style.map("TableRow.TCheckbutton", background=[("user2", SELECTED), ("user1", "#49403a"), ("active", TABLE_ROW)])
+    style.map("TableRow.TCheckbutton", background=[("user1", ROW_HOVER), ("active", TABLE_ROW)])
     if "PrifusCheck.indicator" not in style.element_names():
-        window.checkbox_images = tuple(
-            tk.PhotoImage(master=window, file=ASSETS / "icons" / f"{name}.png")
-            for name in (
-                "case-vide", "case-cochee", "case-vide-desactivee", "case-cochee-desactivee",
-                "case-vide-focus", "case-cochee-focus",
-            )
-        )
+        window.checkbox_images = checkbox_images(window)
         unchecked, checked, disabled, disabled_checked, focused, focused_checked = window.checkbox_images
         disabled_images = (("disabled", "selected", disabled_checked), ("disabled", disabled))
         style.element_create(
@@ -90,27 +73,28 @@ def configure_theme(window):
             ]}),
         ])
 
+    selection = "SystemHighlight" if sys.platform == "win32" else "#0078D7"
     style.configure(
-        "TEntry", background=SUNKEN, fieldbackground=SUNKEN, foreground=TEXT, bordercolor=BORDER,
+        "TEntry", selectbackground=selection, selectforeground=TEXT, background=SUNKEN, fieldbackground=SUNKEN, foreground=TEXT, bordercolor=BORDER,
         lightcolor=SUNKEN, darkcolor=SUNKEN, insertcolor=TEXT, padding=(8, 5),
     )
-    style.map("TEntry", bordercolor=[("focus", "#c5ada0"), ("active", "#8d7a70")])
+    style.map("TEntry", bordercolor=[("focus", FOCUS), ("active", scale(BORDER, 1.2))])
     style.configure(
         "TCombobox", background=CONTROL, fieldbackground=CONTROL, foreground=TEXT, bordercolor=BORDER,
-        lightcolor=CONTROL, darkcolor=CONTROL, arrowcolor=MUTED, selectbackground=SELECTED,
-        selectforeground=GOLD, insertcolor=GOLD, padding=(8, 5),
+        lightcolor=CONTROL, darkcolor=CONTROL, arrowcolor=MUTED, selectbackground=selection,
+        selectforeground=TEXT, insertcolor=TEXT, padding=(8, 5),
     )
     style.map(
         "TCombobox",
-        background=[("disabled", SURFACE), ("pressed", SUNKEN), ("active", "#514944")],
+        background=[("disabled", SURFACE), ("pressed", scale(CONTROL, 1.4)), ("active", scale(CONTROL, 1.2))],
         fieldbackground=[("disabled", SURFACE), ("focus", SUNKEN), ("readonly", CONTROL)],
-        bordercolor=[("focus", GOLD), ("active", "#817267")],
+        bordercolor=[("focus", GOLD), ("active", scale(BORDER, 1.2))],
         foreground=[("disabled", DIM)],
     )
     window.option_add("*TCombobox*Listbox.background", SUNKEN)
     window.option_add("*TCombobox*Listbox.foreground", TEXT)
-    window.option_add("*TCombobox*Listbox.selectBackground", SELECTED)
-    window.option_add("*TCombobox*Listbox.selectForeground", GOLD)
+    window.option_add("*TCombobox*Listbox.selectBackground", selection)
+    window.option_add("*TCombobox*Listbox.selectForeground", TEXT)
     window.option_add("*TCombobox*Listbox.font", (family, 10))
     window.option_add("*TCombobox*Listbox.highlightColor", BORDER)
     window.option_add("*TCombobox*Listbox.highlightBackground", BORDER)

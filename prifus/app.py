@@ -24,7 +24,7 @@ from .model import (
 )
 from .scan import combine_readings, reading_parts, scan_frame
 from .theme import (
-    BORDER, GOLD, RAISED, SELECTED, SURFACE, TABLE_ROW, TEXT, WINE, configure_theme, dark_caption, dialog_shell, show_dialog,
+    BORDER, GOLD, RAISED, MUTED, ROW_HOVER, SURFACE, TABLE_ROW, TEXT, WINE, configure_theme, dark_caption, dialog_shell, show_dialog,
 )
 from .widgets import Amount, FavoriteButton, MoneyLabel, Row, RowList, RowTitle, ScrollTable, ViewportTable
 from .windows import game_windows, watch
@@ -124,7 +124,7 @@ class App:
         self.header.pack(fill="x")
         self.header_image = None
         self.header_background = self.header.create_image(0, 0, anchor="nw")
-        self.header.create_text(14, 23, text=VERSION, font=("Open Sans SemiBold", 9), fill="#f2d5d9", anchor="w")
+        self.header.create_text(14, 23, text=VERSION, font=("Open Sans SemiBold", 9), fill=MUTED, anchor="w")
         title_font = font.Font(root=self.root, family="Montserrat ExtraBold", size=-24)
         logo = self.ui_icons["prifus"]
         self.brand_width = logo.width() + 6 + title_font.measure(APP_NAME)
@@ -606,6 +606,26 @@ class App:
             for widget in (entry.price, entry.bulk):
                 widget.bind("<MouseWheel>", table.wheel)
 
+        entry.backdrop = table.backdrop if viewport else table.backdrops[row]
+        cells = [entry.icon, entry.title, entry.required, entry.checkbox, entry.price]
+        if not viewport:
+            cells.extend((prices, entry.bulk))
+
+        def hover(event):
+            active = event.type == tk.EventType.Enter
+            color = ROW_HOVER if active else TABLE_ROW
+            entry.backdrop.row_color = color
+            entry.backdrop.itemconfigure("all", fill=color)
+            for cell in cells:
+                if isinstance(cell, tk.Canvas):
+                    cell.configure(background=color)
+                else:
+                    cell.state(["user1" if active else "!user1"])
+
+        for cell in (*cells, entry.field, entry.backdrop):
+            cell.bind("<Enter>", hover, add="+")
+            cell.bind("<Leave>", hover, add="+")
+
         def stock_changed(*_):
             if not entry.updating and entry.server == self.server.get() and entry.part:
                 self.update_stock(Store.item_key(*entry.part[:2]), int(entry.owned.get() or "0"))
@@ -613,6 +633,13 @@ class App:
         trace = entry.owned.trace_add("write", stock_changed)
         entry.field.bind("<Destroy>", lambda _: entry.owned.trace_remove("write", trace))
         return entry
+
+    @staticmethod
+    def outline_ingredient(entry, selected):
+        outline = GOLD if entry.part and entry.part[:2] == selected else ""
+        if getattr(entry.backdrop, "row_outline", "") != outline:
+            entry.backdrop.row_outline = outline
+            entry.backdrop.itemconfigure("all", outline=outline)
 
     def render_ingredient_row(self, table, entry, part):
         name, item_id, count = part
@@ -627,6 +654,8 @@ class App:
             else:
                 entry.title.configure(text=name)
             entry.required.configure(text=format_amount(count))
+            selected = self.favorite_selected_part if isinstance(table, ViewportTable) else self.selected_part
+            self.outline_ingredient(entry, selected)
         image = self.icon(self.resolve_item(name, item_id))
         quantity = self.stock.get(Store.item_key(name, item_id), 0)
         prices = self.get_prices(name, item_id)
@@ -701,8 +730,13 @@ class App:
         else:
             self.favorite_selected_part = None
             self.favorite_detail_offers.pack_forget()
+        for slot in self.favorite_recipe_list.slots:
+            self.outline_ingredient(slot.controls, self.favorite_selected_part)
 
     def show_details(self, frame, prices, part=None):
+        if frame is self.detail_offers:
+            for entry in getattr(self.table, "entries", ()):
+                self.outline_ingredient(entry, part)
         details = part, prices.offers, prices.no_offers_at
         if getattr(frame, "displayed_details", None) == details:
             return
@@ -806,13 +840,13 @@ class App:
 
     def paint_favorite_row(self, entry):
         selected = self.favorite_selection == entry.data[:2]
-        color = SELECTED if selected else "#49403a" if entry.hovered else TABLE_ROW
+        color = ROW_HOVER if entry.hovered else TABLE_ROW
         entry.backdrop.row_color = color
-        entry.backdrop.itemconfigure("all", fill=color)
+        entry.backdrop.row_outline = GOLD if selected else ""
+        entry.backdrop.itemconfigure("all", fill=color, outline=entry.backdrop.row_outline)
         for cell in (entry.icon, entry.title, entry.price, entry.craft):
             cell.configure(background=color)
-        entry.title.itemconfigure(entry.title.text, fill=GOLD if selected else TEXT)
-        entry.checkbox.state(["user2" if selected else "!user2", "user1" if entry.hovered else "!user1"])
+        entry.checkbox.state(["user1" if entry.hovered else "!user1"])
 
     def render_favorite_row(self, table, entry, data):
         _, item_id, name, skip, item, recipe, output, price, craft = data

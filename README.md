@@ -1,10 +1,10 @@
 # Prifus
 
-Prifus 0.08.01 est une application Windows pour comparer le prix d’achat d’un objet dans Dofus 3 avec le coût de sa fabrication.
+Prifus 0.08.02 est une application Windows pour comparer le prix d’achat d’un objet dans Dofus 3 avec le coût de sa fabrication.
 
 ## Comparer les coûts
 
-Le **Prix** affiche en jaune le coût calculé à partir des offres en hôtel de vente (HDV) relevées sur le serveur sélectionné. Quand aucune offre n'est connue, le prix moyen relevé dans le jeu apparaît en gris s'il est disponible. Survolez un prix pour voir l'âge de son dernier relevé. Pour un total, l'âge correspond au relevé le plus récent parmi les prix utilisés.
+Le **Prix** affiche en blanc le coût calculé à partir des offres en hôtel de vente (HDV) relevées sur le serveur sélectionné. Quand aucune offre n'est connue, le prix moyen relevé dans le jeu apparaît en gris s'il est disponible. Survolez un prix pour voir l'âge de son dernier relevé. Pour un total, l'âge correspond au relevé le plus récent parmi les prix utilisés.
 
 Le calcul achète la quantité requise lorsqu'une combinaison de lots le permet. Si un surplus est nécessaire, il choisit la plus petite quantité possible. À quantité égale, il retient la combinaison la moins chère. Quand un achat plus important donne un coût inférieur pour la même quantité, le **Meilleur prix** s'affiche en gris sous le prix principal. Le montant est calculé au prorata du tarif du lot, arrondi au kama supérieur. Les totaux utilisent le coût d'achat des lots nécessaires.
 

@@ -4,7 +4,7 @@ from tkinter import font, ttk
 
 from .controls import rounded_box
 from .model import UNKNOWN, format_amount, relative_date
-from .theme import BORDER, DIM, GOLD, MUTED, SELECTED, SUNKEN, SURFACE, TABLE_ROW, TEXT
+from .theme import BORDER, DIM, MUTED, ROW_HOVER, GOLD, SUNKEN, SURFACE, TABLE_ROW, TEXT
 
 
 class ReadingHint:
@@ -30,8 +30,8 @@ class ReadingHint:
         self.popup.geometry(f"+{widget.winfo_rootx()}+{widget.winfo_rooty() + widget.winfo_height() + 4}")
         date = relative_date(self.date)
         text = self.text or (f"{self.caption}, {date[0].lower()}{date[1:]}" if self.caption else date)
-        tk.Label(self.popup, text=text, background="#000000",
-                 foreground="#ffffff", padx=8, pady=4).pack()
+        tk.Label(self.popup, text=text, background=SUNKEN,
+                 foreground=TEXT, padx=8, pady=4).pack()
 
     def hide(self, _event=None):
         if self.popup:
@@ -189,7 +189,7 @@ class RowPrices(tk.Canvas):
             amount = amounts[index]
             has_value = amount.value is not None
             text = format_amount(amount.value) if has_value else amount.empty
-            color = MUTED if index else GOLD if amount.market and has_value else "#b7b7b7"
+            color = MUTED if index else TEXT if amount.market and has_value else MUTED
             face = self.market_font if not index and amount.market and has_value else self.fonts[index]
             self.itemconfigure(text_id, text=text, fill=color, state="normal", font=face)
             self.itemconfigure(image_id, state="normal" if has_value else "hidden")
@@ -222,7 +222,7 @@ class RowPrices(tk.Canvas):
 
 class TableScrollbar(tk.Canvas):
     def __init__(self, parent, move, *, top=0):
-        super().__init__(parent, background=SUNKEN, highlightthickness=0, width=13, takefocus=False)
+        super().__init__(parent, background=SURFACE, highlightthickness=0, width=13, takefocus=False)
         self.move = move
         self.top = top
         self.first, self.last = 0.0, 1.0
@@ -261,8 +261,8 @@ class TableScrollbar(tk.Canvas):
         if self.last - self.first < 1:
             top, size, _ = self.thumb()
             if size > 6:
-                self.create_rectangle(5, self.top, 11, self.winfo_height() - 3, fill="#282422", outline="")
-                self.create_line(8, top + 3, 8, top + size - 3, fill="#96887e", width=5, capstyle="round")
+                self.create_rectangle(5, self.top, 11, self.winfo_height() - 3, fill=SURFACE, outline="")
+                self.create_line(8, top + 3, 8, top + size - 3, fill=MUTED, width=5, capstyle="round")
 
 
 class ScrollTable(ttk.Frame):
@@ -354,7 +354,9 @@ class ScrollTable(ttk.Frame):
             return
         event.widget.drawn_size = size
         event.widget.delete("all")
-        rounded_box(event.widget, 0, 0, event.width, event.height, fill=getattr(event.widget, "row_color", TABLE_ROW))
+        rounded_box(event.widget, 1, 1, event.width - 1, event.height - 1,
+                    fill=getattr(event.widget, "row_color", TABLE_ROW),
+                    outline=getattr(event.widget, "row_outline", ""))
         self.queue_headings()
 
     def clear(self):
@@ -761,11 +763,11 @@ class RowList(ttk.Frame):
             row = self.render(key)
             center = y + (self.row_height - 5) // 2
             active = key == self.selected
-            fill = SELECTED if active else "#49403a" if key == self.hover else TABLE_ROW
-            rounded_box(canvas, 1, y + 1, width - 2, y + self.row_height - 5, fill=fill)
+            fill = ROW_HOVER if key == self.hover else TABLE_ROW
+            rounded_box(canvas, 1, y + 1, width - 2, y + self.row_height - 5, fill=fill, outline=GOLD if active else "")
             if row.icon:
                 canvas.create_image(24, center, image=row.icon)
-            fore = GOLD if active else TEXT
+            fore = TEXT
             canvas.create_text(47, center, text=self.fit(row.name, name_limit - 56, self.body_font),
                                anchor="w", fill=fore, font=self.body_font)
             for value, edge, left in zip(row.cells, reversed(edges[:-1]), reversed(edges[1:])):
@@ -813,9 +815,9 @@ class RowList(ttk.Frame):
                 anchor = min(max((left + right - width) / 2, 1), canvas.winfo_width() - width - 1)
                 height = self.body_font.metrics("linespace") + 12
                 y = max(1, top - height - 4)
-                rounded_box(canvas, anchor, y, anchor + width, y + height, radius=5, fill="#000000", tags="tooltip")
+                rounded_box(canvas, anchor, y, anchor + width, y + height, radius=5, fill=SUNKEN, tags="tooltip")
                 canvas.create_text(anchor + 9, y + height / 2, text=caption, font=self.body_font,
-                                   anchor="w", fill="#ffffff", tags="tooltip")
+                                   anchor="w", fill=TEXT, tags="tooltip")
                 return
 
     def draw_amount(self, amount, edge, y):
@@ -827,7 +829,7 @@ class RowList(ttk.Frame):
         width = self.symbol.width()
         canvas.create_image(edge - width / 2, baseline + 1, image=self.symbol)
         canvas.create_text(edge - width - 3, baseline, text=format_amount(amount.value), anchor="e",
-                           fill=GOLD if amount.market else "#b7b7b7",
+                           fill=TEXT if amount.market else MUTED,
                            font=self.market_font if amount.market else self.price_font)
         if amount.note:
             canvas.create_text(edge, y + 9, text=amount.note, anchor="e", fill=MUTED, font=self.small_font)

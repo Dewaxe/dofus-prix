@@ -6,6 +6,8 @@ import zlib
 from functools import cache
 from pathlib import Path
 
+from .palette import BORDER, FOCUS, GOLD, MUTED, SUNKEN, TEXT, channels, hsl, scale
+
 
 ASSETS = Path(__file__).with_name("assets")
 APP_ICON = ASSETS / "icons" / "prifus.ico"
@@ -21,14 +23,39 @@ def register_fonts():
         add_font(str(path.resolve()), 0x10, None)  # FR_PRIVATE
 
 
+def tinted_icon(root, source, color):
+    # Recover alpha from two composites so the original antialiasing is preserved.
+    width, height = source.width(), source.height()
+    layers = []
+    for background in (TEXT, scale(SUNKEN, 0)):
+        layer = tk.PhotoImage(master=root, width=width, height=height)
+        layer.put(background, to=(0, 0, width, height))
+        root.tk.call(layer, "copy", source, "-compositingrule", "overlay")
+        layers.append(layer)
+    light, dark = layers
+    rows = bytearray()
+    for y in range(height):
+        rows.append(0)
+        for x in range(width):
+            rows.extend(channels(color))
+            rows.append(255 - light.get(x, y)[0] + dark.get(x, y)[0])
+    return rgba_image(root, width, height, rows)
+
+
 def load_icons(root):
-    return {
+    icons = {
         name: tk.PhotoImage(master=root, file=ASSETS / "icons" / f"{name}.png")
         for name in (
             "recette", "craft", "kamas", "kamas-compact", "parametres", "lecture",
             "reduire", "agrandir", "restaurer", "fermer", "recherche", "prifus",
         )
     }
+    for name in ("recette", "craft", "parametres", "recherche"):
+        icons[name] = tinted_icon(root, icons[name], MUTED)
+    for name in ("reduire", "agrandir", "restaurer", "fermer"):
+        icons[name] = tinted_icon(root, icons[name], TEXT)
+    icons["lecture"] = tinted_icon(root, icons["lecture"], SUNKEN)
+    return icons
 
 
 def blend(start, end, ratio):
@@ -98,7 +125,7 @@ def favorite_stars(master, size=22):
     points = [(11, 3), (13.3, 8), (18.5, 8), (14.6, 12), (15.5, 17),
               (11, 14.6), (6.5, 17), (7.4, 12), (3.5, 8), (8.7, 8)]
     edges = list(zip(points, points[1:] + points[:1]))
-    scale = size * 4 / 22
+    zoom = size * 4 / 22
 
     def coverage(x, y):
         inside = False
@@ -115,7 +142,7 @@ def favorite_stars(master, size=22):
     width = size * 4
     mask = []
     for y in range(width):
-        half = [coverage((x + .5) / scale, (y + .5) / scale) for x in range(width // 2)]
+        half = [coverage((x + .5) / zoom, (y + .5) / zoom) for x in range(width // 2)]
         mask.append(half + half[::-1])
 
     pixels = []
@@ -126,7 +153,7 @@ def favorite_stars(master, size=22):
                 for i in range(x, x + 4):
                     if mask[j][i] == 2:
                         face += 1
-                    elif mask[j][i] or mask[max(0, j - round(2 * scale))][i]:
+                    elif mask[j][i] or mask[max(0, j - round(2 * zoom))][i]:
                         shadow += 1
             pixels.append((face, shadow))
 
@@ -140,4 +167,25 @@ def favorite_stars(master, size=22):
             rows.append(round(255 * alpha / 16))
         return rgba_image(master, size, size, rows)
 
-    return (render((52, 51, 51), .12), render((40, 39, 39), .18), render((255, 209, 148), .35))
+    return (render(channels(SUNKEN), .12), render(channels(scale(SUNKEN, 1.2)), .18),
+            render(channels(GOLD), .35))
+
+
+def checkbox_images(master):
+    # Recover the tick coverage from the original artwork, independently of its tint.
+    source = tk.PhotoImage(master=master, file=ASSETS / "icons" / "case-cochee.png")
+    low, high = source.get(2, 9)[0], source.get(4, 9)[0]
+    mask = [(source.get(x, y)[0] - low) / (high - low)
+            for y in range(3, 15) for x in range(3, 15)]
+
+    def render(edge, tick, checked):
+        image = rounded_image(master, 18, 18, 4, edge)
+        image.put(SUNKEN, to=(2, 2, 16, 16))
+        if checked:
+            colors = [blend(SUNKEN, tick, max(0, min(1, alpha))) for alpha in mask]
+            image.put([colors[i:i + 12] for i in range(0, len(colors), 12)], to=(3, 3))
+        return image
+
+    return tuple(render(edge, tick, checked)
+                 for edge, tick in ((BORDER, GOLD), (scale(BORDER, .7), hsl(GOLD, .7, .7)), (FOCUS, GOLD))
+                 for checked in (False, True))

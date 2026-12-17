@@ -17,6 +17,43 @@ class ViewportTableTest(unittest.TestCase):
         root.geometry(f"{width}x{height}+10000+10000")
         return root
 
+    def test_theme_colors_and_keyboard_focus(self):
+        from prifus.assets import load_icons
+        from prifus.controls import PRIMARY_BUTTON_COLORS, TableCheckbutton
+        from prifus.palette import BORDER, FOCUS, GOLD, HEADER_EDGE, MUTED, channels
+        from prifus.theme import configure_theme
+
+        root = self.create_root(300, 180)
+        configure_theme(root)
+        icons = load_icons(root)
+        self.assertEqual(icons["recherche"].get(5, 5), tuple(channels(MUTED)))
+        self.assertEqual(HEADER_EDGE, "#512c32")
+        self.assertEqual(PRIMARY_BUTTON_COLORS["hover"][1], "#fffcb2")
+        self.assertEqual(PRIMARY_BUTTON_COLORS["pressed"][1], "#ffffcf")
+        start = ttk.Entry(root)
+        start.pack()
+        boxes = [TableCheckbutton(root) for _ in range(2)]
+        boxes[1].state(["selected"])
+        for box in boxes:
+            box.pack()
+        root.update()
+        start.focus_force()
+        root.update()
+        for index, box in enumerate(boxes):
+            root.focus_get().event_generate("<Tab>")
+            root.update()
+            self.assertIs(root.focus_get(), box)
+            normal, focused = root.checkbox_images[index], root.checkbox_images[index + 4]
+            self.assertEqual(normal.get(0, 9), tuple(channels(BORDER)))
+            self.assertEqual(focused.get(0, 9), tuple(channels(FOCUS)))
+            self.assertEqual(normal.get(4, 9), focused.get(4, 9))
+            if index:
+                self.assertEqual(normal.get(4, 9), tuple(channels(GOLD)))
+            box.event_generate("<ButtonPress-1>")
+            box.event_generate("<ButtonRelease-1>")
+            root.update()
+            self.assertEqual(box["style"], "Pointer.TableRow.TCheckbutton")
+
     def test_catalog_star_toggles_without_opening_or_selecting(self):
         from prifus.assets import favorite_stars
         from prifus.widgets import FavoriteButton, Row, RowList
@@ -24,7 +61,7 @@ class ViewportTableTest(unittest.TestCase):
         root = self.create_root(420, 220)
         stars = favorite_stars(root)
         self.assertEqual([star.get(11, 11) for star in stars],
-                         [(52, 51, 51), (40, 39, 39), (255, 209, 148)])
+                         [(30, 29, 30), (36, 35, 36), (255, 210, 148)])
         favorites = set()
         opened = []
 
@@ -81,7 +118,7 @@ class ViewportTableTest(unittest.TestCase):
     def test_favorite_row_selection_open_and_checkbox_focus(self):
         from prifus.app import App
         from prifus.model import Quote
-        from prifus.theme import configure_theme, SELECTED
+        from prifus.theme import configure_theme, GOLD, TABLE_ROW, ROW_HOVER
 
         root = self.create_root(620, 280)
         configure_theme(root)
@@ -102,7 +139,11 @@ class ViewportTableTest(unittest.TestCase):
         first.icon.event_generate("<Button-1>")
         root.update()
         self.assertEqual(app.favorite_selection, ("A", 1))
-        self.assertEqual(first.price["background"], SELECTED)
+        self.assertEqual(first.price["background"], ROW_HOVER if first.hovered else TABLE_ROW)
+        self.assertEqual(first.backdrop.itemcget("all", "outline"), GOLD)
+        root.geometry("660x280")
+        root.update()
+        self.assertEqual(first.backdrop.itemcget("all", "outline"), GOLD)
         first.icon.event_generate("<Button-1>")
         self.assertEqual(opened, [1])
         table.canvas.focus_force()
