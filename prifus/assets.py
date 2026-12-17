@@ -4,6 +4,7 @@ import sys
 import tkinter as tk
 import zlib
 from functools import cache
+from math import exp
 from pathlib import Path
 
 from .palette import colors, blend, channels, hsl, scale
@@ -128,13 +129,17 @@ def round_icon(image, radius=4):
 
 
 def item_gradient(master, width, height):
-    # The glow fades into the solid price column at the right edge.
-    light = blend(colors.WINE, colors.TEXT, .17)
+    # Elliptical glow anchored at the bottom left, fading to zero at both far edges.
+    def falloff(distance, decay):
+        edge = exp(-decay)
+        return (exp(-decay * distance ** 2) - edge) / (1 - edge)
+
+    light = blend(colors.WINE, colors.TEXT, .10)
     shades = [channels(blend(colors.SURFACE, light, i / 255)) for i in range(256)]
-    horizontal = [(1 - (x / (width - 1)) ** 5) ** .55 for x in range(width)]
+    horizontal = [falloff(x / (width - 1), 3.2) for x in range(width)]
     data = bytearray(f"P6 {width} {height} 255\n".encode())
     for y in range(height):
-        intensity = 178 + 77 * y / (height - 1)
+        intensity = 255 * falloff(1 - y / (height - 1), 6)
         data.extend(b"".join(shades[round(intensity * weight)] for weight in horizontal))
     return tk.PhotoImage(master=master, data=bytes(data), format="PPM")
 

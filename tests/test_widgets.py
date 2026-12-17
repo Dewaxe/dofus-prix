@@ -264,8 +264,16 @@ class ViewportTableTest(unittest.TestCase):
             self.assertLessEqual(abs(button.winfo_y() * 2 + size - top - bottom), 1)
             self.assertLessEqual(heading.bbox(heading.recipe)[3], heading.winfo_height())
             gradient = heading.gradient
-            self.assertEqual(gradient.get(gradient.width() - 1, 0), tuple(channels(colors.SURFACE)))
-            self.assertGreater(sum(gradient.get(0, gradient.height() - 1)), sum(gradient.get(0, 0)))
+            right, base = gradient.width() - 1, gradient.height() - 1
+            surface = tuple(channels(colors.SURFACE))
+            self.assertEqual(gradient.get(0, 0), surface)
+            self.assertEqual(gradient.get(right, base), surface)
+            peak = sum(gradient.get(0, base)) - sum(surface)
+            middle = sum(gradient.get(right // 2, base)) - sum(surface)
+            above = sum(gradient.get(0, base // 2)) - sum(surface)
+            self.assertGreater(peak, 0)
+            self.assertTrue(.3 * peak < middle < .6 * peak)
+            self.assertTrue(0 < above < .3 * peak)
             self.assertEqual(button.coords(button.backdrop), [-button.winfo_x(), -button.winfo_y()])
 
     @unittest.skipUnless(sys.platform == "win32", "Windows app")
