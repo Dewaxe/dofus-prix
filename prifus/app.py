@@ -25,7 +25,7 @@ from .model import (
 from .scan import combine_readings, reading_parts, scan_frame
 from .palette import colors
 from .theme import configure_theme, dark_caption, dialog_shell, show_dialog
-from .widgets import ReadingHint, ThemePicker, Amount, ItemHeading, MoneyLabel, Row, RowList, RowTitle, ScrollTable, ViewportTable
+from .widgets import ReadingHint, ThemePicker, Amount, ItemHeading, MoneyLabel, Row, RowList, RowTitle, ScrollTable, TableScrollbar, ViewportTable
 from .windows import game_windows, watch
 
 
@@ -1105,21 +1105,59 @@ class App:
 
     def show_help(self):
         dialog = InlineDialog(self.root, f"Comment utiliser {APP_NAME}")
-        content = dialog.body
-        steps = (
-            f"Choisissez votre serveur. L’épingle permet de garder {APP_NAME} au-dessus de Dofus.",
-            "Cliquez sur « Démarrer la lecture ». Laissez une infobulle, une recette ou une offre en HDV visible environ deux secondes.",
-            "Survolez les ingrédients pour relever leur prix moyen et consultez leurs offres en HDV pour compléter le prix craft.",
-            "Double-cliquez sur un objet du catalogue pour ouvrir sa fiche.",
+        width = min(650, self.root.winfo_width() - 70)
+        height = min(600, self.root.winfo_height() - 165)
+        content = ttk.Frame(dialog.body, style="Surface.TFrame", width=width, height=height)
+        content.pack()
+        content.pack_propagate(False)
+        guide = tk.Text(content, wrap="word", borderwidth=0, highlightthickness=0, cursor="arrow",
+                        background=colors.SURFACE, foreground=colors.MUTED, font=("Open Sans", 10))
+        track = TableScrollbar(content, guide.yview_moveto)
+        track.pack(side="right", fill="y")
+        guide.configure(yscrollcommand=track.set)
+        guide.pack(fill="both", expand=True)
+        guide.tag_configure("title", foreground=colors.TEXT, font=("Open Sans", 11, "bold"), spacing1=9, spacing3=3)
+        guide.tag_configure("step", lmargin2=18, spacing3=4)
+        guide.tag_configure("bullet", lmargin1=8, lmargin2=24, spacing3=3)
+        guide.insert("end", "1. Choisissez un serveur sur lequel enregistrer les prix.\n", "step")
+        guide.insert("end", "2. Cliquez sur « Démarrer la lecture » avec une fenêtre Dofus ouverte "
+                     "pour lire les prix en jeu.\n", "step")
+        line = ttk.Frame(guide, width=width - 24, height=1)
+        ttk.Separator(line).place(relwidth=1, relheight=1)
+        guide.window_create("end", window=line, pady=5)
+        guide.insert("end", "\n")
+        sections = (
+            ("Lecture du jeu", (
+                "Gardez la fenêtre d’achat d’un objet ouverte pour que Prifus lise son contenu et l’enregistre.",
+                "Vous pouvez également parcourir les infobulles des ingrédients d’une recette pour mémoriser "
+                "les prix moyens. Laissez chaque infobulle affichée environ 2 secondes.",
+            )),
+            ("Catalogue", (
+                "Double-cliquez sur un objet du catalogue pour ouvrir sa fiche.",
+            )),
+            ("Fiche", (
+                "Cliquez sur « Voir les prix » pour afficher les prix des lots HDV de l’objet en fiche.",
+                "Double-cliquez sur un ingrédient pour afficher les prix de ses lots HDV.",
+            )),
+            ("Favoris", (
+                "Ajoutez des objets aux favoris depuis le catalogue ou la fiche d’un objet.",
+                "Un objet exclu reste dans vos favoris. Il ne compte plus dans les totaux et ses ingrédients "
+                "ne sont plus comptabilisés dans la liste des ingrédients.",
+            )),
+            ("Autres infos", (
+                "Prifus affiche en priorité le prix en HDV. À défaut, il affiche le prix moyen.",
+                "Cliquez sur l’épingle pour garder la fenêtre de Prifus au-dessus du jeu.",
+            )),
         )
-        for index, step in enumerate(steps, 1):
-            ttk.Label(
-                content, text=f"{index}. {step}", style="SurfaceMuted.TLabel", wraplength=475, justify="left",
-            ).pack(anchor="w", pady=2)
+        for title, tips in sections:
+            guide.insert("end", title + "\n", "title")
+            for tip in tips:
+                guide.insert("end", "•  " + tip + "\n", "bullet")
+        guide.configure(state="disabled")
 
         close = GameButton(dialog.actions, "Fermer", dialog.close)
         close.pack(side="right")
-        dialog.open(close)
+        dialog.open(guide)
 
     def settings(self):
         original = colors.name
