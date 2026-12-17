@@ -967,9 +967,13 @@ class App:
 
     def catalog_badge(self):
         if self.catalog:
-            count = len(self.catalog.recipes)
-            recipes = "recette" if count == 1 else "recettes"
-            return f"{format_amount(count)} {recipes}"
+            recipes = len(self.catalog.recipes)
+            items = len(self.catalog.items)
+            return (
+                f"Catalogue {self.catalog.version}  ·  "
+                f"{format_amount(recipes)} {'recette' if recipes == 1 else 'recettes'}  ·  "
+                f"{format_amount(items)} {'objet' if items == 1 else 'objets'}"
+            )
         return "Catalogue indisponible"
 
     def loaded_catalog(self, catalog):
@@ -1161,8 +1165,9 @@ class App:
         ttk.Label(content, textvariable=feedback, style="SurfaceMuted.TLabel", wraplength=355).pack(anchor="w")
 
         ttk.Separator(content).pack(fill="x", pady=(13, 10))
-        ttk.Label(content, text="Catalogue", style="Section.TLabel").pack(anchor="w")
+        ttk.Label(content, text="Informations", style="Section.TLabel").pack(anchor="w")
         ttk.Label(content, textvariable=self.catalog_status, style="Small.TLabel").pack(anchor="w", pady=(2, 0))
+        ttk.Label(content, text=f"{APP_NAME} {VERSION}", style="Small.TLabel").pack(anchor="w")
         GameButton(actions, "Aide", self.show_help).pack(side="left")
 
         def add():
@@ -1220,7 +1225,6 @@ class App:
         field.bind("<Return>", lambda _: add())
         GameButton(actions, "Valider", save, primary=True).pack(side="right")
         GameButton(actions, "Annuler", dialog.dismiss).pack(side="right", padx=(0, 7))
-        ttk.Label(actions, text=f"{APP_NAME} {VERSION}", style="Small.TLabel").pack(side="left", padx=8)
         dialog.open(selector if servers else field)
 
     def confirm_server_deletion(self, name, on_delete):

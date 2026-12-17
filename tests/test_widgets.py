@@ -106,6 +106,15 @@ class ViewportTableTest(unittest.TestCase):
             check_panel()
             root.grab_current().dismiss()
 
+    def test_catalog_information(self):
+        from prifus.app import App
+
+        app = App.__new__(App)
+        app.catalog = None
+        self.assertEqual(app.catalog_badge(), "Catalogue indisponible")
+        app.catalog = SimpleNamespace(version="3.5", recipes=range(1), items=range(12345))
+        self.assertEqual(app.catalog_badge(), "Catalogue 3.5  ·  1 recette  ·  12\u202f345 objets")
+
     def test_settings_apply_all_themes_without_a_server(self):
         from pathlib import Path
         from unittest.mock import patch
