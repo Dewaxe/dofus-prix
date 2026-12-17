@@ -16,10 +16,10 @@ class ReadingHint:
         self.caption = caption
         self.text = None
         self.show_date = show_date
-        widget.bind("<Enter>", self.show)
-        widget.bind("<Leave>", self.hide)
-        widget.bind("<Unmap>", self.hide)
-        widget.bind("<Destroy>", self.hide)
+        widget.bind("<Enter>", self.show, add="+")
+        widget.bind("<Leave>", self.hide, add="+")
+        widget.bind("<Unmap>", self.hide, add="+")
+        widget.bind("<Destroy>", self.hide, add="+")
 
     def show(self, event=None):
         self.hide()

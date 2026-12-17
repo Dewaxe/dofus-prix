@@ -2,6 +2,7 @@ import tkinter as tk
 from math import exp
 from tkinter import font, ttk
 
+from .motion import animate
 from .assets import corner_coverages, rgba_image, rounded_image
 from .palette import colors, blend, channels, scale
 
@@ -491,7 +492,18 @@ class InlineDialog(tk.Frame):
             corner.delete("all")
             corner.create_image(-x * radius, -radius, anchor="nw", image=self.corner_mask)
 
-    def open(self, focus):
+    def slide_panel(self, progress):
+        self.panel.place_configure(y=round(42 * (1 - progress)))
+
+    def render_motion(self, progress):
+        self.progress = progress
+        self.motion(progress)
+
+    def open(self, focus, *, motion=None):
+        self.motion = motion
+        self.closing = False
+        if motion:
+            self.render_motion(0)
         self.previous_grab = self.root.grab_current()
         self.previous_focus = self.root.focus_get()
         self.focus_target = focus
@@ -510,6 +522,8 @@ class InlineDialog(tk.Frame):
         self.update_idletasks()
         self.grab_set()
         focus.focus_set()
+        if motion:
+            animate(self, self.render_motion)
 
     def add_bindtag(self, widget, tag):
         widget.bindtags((tag, *widget.bindtags()))
@@ -529,12 +543,21 @@ class InlineDialog(tk.Frame):
         return "break"
 
     def dismiss(self, _event=None):
-        self.close()
-        if self.on_dismiss:
-            self.on_dismiss()
+        self.close(self.on_dismiss)
         return "break"
 
-    def close(self):
+    def close(self, callback=None):
+        if self.closing:
+            return
+        self.closing = True
+        if self.motion:
+            start = self.progress
+            animate(self, lambda t: self.render_motion(start * (1 - t)),
+                    lambda: self.finish_close(callback), duration=.14)
+        else:
+            self.finish_close(callback)
+
+    def finish_close(self, callback):
         for sequence, command in self.bindings.items():
             self.unbind_class(self.tag, sequence)
             self._root().deletecommand(command)
@@ -543,3 +566,5 @@ class InlineDialog(tk.Frame):
             self.previous_grab.grab_set()
         if self.previous_focus and self.previous_focus.winfo_exists():
             self.previous_focus.focus_set()
+        if callback:
+            callback()

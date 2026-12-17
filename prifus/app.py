@@ -22,6 +22,7 @@ from .model import (
     LOTS, UNKNOWN, Prices, Quote, Recipe, ServerHasPrices, Store, clean_name, format_amount, key, relative_date,
     total_quote,
 )
+from .motion import slide
 from .scan import combine_readings, reading_parts, scan_frame
 from .palette import colors
 from .theme import configure_theme, dark_caption, dialog_shell, show_dialog
@@ -86,6 +87,8 @@ class App:
         self.catalog_count = tk.StringVar(root)
         self.item_lot = tk.StringVar(root)
 
+        self.sheet_origin = None
+        root.bind("<Escape>", self.return_from_sheet, add="+")
         self.build_layout()
         self.show_page("Fiche")
         self.root.bind("<Map>", self.schedule_window_header, add="+")
@@ -232,10 +235,11 @@ class App:
         if self.active_tab == label:
             return
         if self.active_tab:
-            self.pages[self.active_tab].pack_forget()
+            self.sheet_origin = None
+            self.root.focus_set()
+        slide(self.pages, self.active_tab, label)
         self.tabs.set_active(label)
         self.active_tab = label
-        self.pages[label].pack(fill="both", expand=True)
         if label == "Favoris":
             self.queue_favorites()
         elif label == "Catalogue" and self.catalog_stale:
@@ -247,6 +251,8 @@ class App:
         self.catalog_search = SearchBox(controls, self.query, self.ui_icons["recherche"], width=213)
         self.catalog_search.pack(side="left")
         self.refresh_button = GameButton(controls, "Actualiser", self.update_catalog)
+        self.refresh_button.hint = ReadingHint(self.refresh_button, show_date=False)
+        self.refresh_button.hint.text = "Mettre à jour le catalogue"
         self.refresh_button.pack(side="right")
         self.catalog_list = RowList(
             parent, (("Recette", 58), ("Prix", 108), ("Prix du craft", 106), ("Favori", 58)),
@@ -261,8 +267,10 @@ class App:
     def build_favorites(self, parent):
         self.favorite_tabs = Tabs(parent, ("Liste", "Ingrédients"), self.show_favorite_tab)
         self.favorite_tabs.pack(fill="x")
+        viewport = ttk.Frame(parent)
+        viewport.pack(fill="both", expand=True)
         self.favorite_pages = {
-            label: ttk.Frame(parent, style="Surface.TFrame", padding=(10, 0))
+            label: ttk.Frame(viewport, style="Surface.TFrame", padding=(10, 0))
             for label in ("Liste", "Ingrédients")
         }
         self.favorite_best = tk.BooleanVar(parent)
@@ -290,11 +298,9 @@ class App:
     def show_favorite_tab(self, label):
         if label == self.favorite_tab:
             return
-        if self.favorite_tab:
-            self.favorite_pages[self.favorite_tab].pack_forget()
+        slide(self.favorite_pages, self.favorite_tab, label)
         self.favorite_tab = label
         self.favorite_tabs.set_active(label)
-        self.favorite_pages[label].pack(fill="both", expand=True)
         self.queue_favorites()
 
     def build_totals(self, parent, headings):
@@ -457,8 +463,16 @@ class App:
             self.open_item(*row)
 
     def open_item(self, name, item_id):
+        origin = self.active_tab
         self.show_page("Fiche")
+        if origin in ("Catalogue", "Favoris"):
+            self.sheet_origin = origin
         self.display(name, item_id)
+
+    def return_from_sheet(self, _event):
+        if self.sheet_origin and self.active_tab == "Fiche" and not self.root.grab_current():
+            self.show_page(self.sheet_origin)
+            return "break"
 
     def resolve_item(self, name, item_id):
         if self.catalog:
@@ -607,7 +621,7 @@ class App:
             cell.bind("<Button-1>", lambda _: table.select_part(entry.part[:2])
                       if entry.server == self.server.get() and entry.part else None, add="+")
             if cell not in (entry.field, entry.checkbox):
-                cell.bind("<Double-Button-1>", lambda _: self.open_prices(entry.part[:2]))
+                cell.bind("<Double-Button-1>", lambda _: self.open_prices(entry.part[:2], entry.icon))
             cell.bind("<Leave>", hover, add="+")
 
         def stock_changed(*_):
@@ -698,7 +712,7 @@ class App:
         for entry in getattr(self.table, "entries", ()):
             self.outline_ingredient(entry, self.selected_part)
 
-    def open_prices(self, part):
+    def open_prices(self, part, icon=None):
         # Separate windows keep the price panel opaque over the translucent shade.
         shade = tk.Toplevel(self.root, background="#303030")
         host = tk.Toplevel(shade)
@@ -707,7 +721,8 @@ class App:
             window.overrideredirect(True)
             window.transient(owner)
             window.attributes("-topmost", self.root.attributes("-topmost"))
-        shade.attributes("-alpha", .55)
+        shade.attributes("-alpha", 0)
+        host.attributes("-alpha", 0)
         dialog = InlineDialog(host, "Détail du prix", on_dismiss=shade.destroy)
         dialog.body.configure(padding=0)
         banner = tk.Canvas(dialog.body, width=318, height=76, highlightthickness=0, background=colors.SURFACE)
@@ -736,10 +751,25 @@ class App:
         x, y = self.root.winfo_rootx(), self.root.winfo_rooty()
         width, height = self.root.winfo_width(), self.root.winfo_height()
         shade.geometry(f"{width}x{height}+{x}+{y}")
-        host.geometry(f"{w}x{h}+{x + (width-w)//2}+{y + (height-h)//2}")
+        if icon is None:
+            icon = self.heading
+            cx, cy = icon.coords(icon.art)
+        else:
+            cx, cy = icon.winfo_width() / 2, icon.winfo_height() / 2
+        left = icon.winfo_rootx() + cx - 40
+        top = icon.winfo_rooty() + cy - banner.winfo_reqheight() / 2 - dialog.header.winfo_reqheight()
+
+        def move(progress):
+            px = round(left + (x + (width-w)/2 - left) * progress)
+            py = round(top + (y + (height-h)/2 - top) * progress)
+            host.geometry(f"{w}x{h}+{px}+{py}")
+            host.attributes("-alpha", progress)
+            shade.attributes("-alpha", .55 * progress)
+
+        move(0)
         shade.deiconify()
         host.deiconify()
-        dialog.open(close)
+        dialog.open(close, motion=move)
         if sys.platform == "win32":
             host.after_idle(lambda: bind_window_rounding(host, radius=dialog.header.radius))
         host.lift()
@@ -1157,7 +1187,7 @@ class App:
 
         close = GameButton(dialog.actions, "Fermer", dialog.close)
         close.pack(side="right")
-        dialog.open(guide)
+        dialog.open(guide, motion=dialog.slide_panel)
 
     def settings(self):
         original = colors.name
@@ -1263,7 +1293,7 @@ class App:
         field.bind("<Return>", lambda _: add())
         GameButton(actions, "Valider", save, primary=True).pack(side="right")
         GameButton(actions, "Annuler", dialog.dismiss).pack(side="right", padx=(0, 7))
-        dialog.open(selector if servers else field)
+        dialog.open(selector if servers else field, motion=dialog.slide_panel)
 
     def confirm_server_deletion(self, name, on_delete):
         dialog = InlineDialog(self.root, "Supprimer le serveur ?")

@@ -17,6 +17,15 @@ class ViewportTableTest(unittest.TestCase):
         root.geometry(f"{width}x{height}+10000+10000")
         return root
 
+    def wait_closed(self, dialog):
+        root = dialog._root()
+        finished = tk.BooleanVar(root)
+        dialog.bind("<Destroy>", lambda _: finished.set(True), add="+")
+        timeout = root.after(1500, finished.set, True)
+        root.wait_variable(finished)
+        root.after_cancel(timeout)
+        self.assertFalse(dialog.winfo_exists())
+
     def check_rounded_window(self, host):
         import ctypes
         from ctypes import wintypes
@@ -81,7 +90,9 @@ class ViewportTableTest(unittest.TestCase):
                     self.assertTrue(host.tk.call("wm", "stackorder", host, "isabove", window))
 
             check_panel()
-            root.grab_current().event_generate("<Button-1>", x=-10, y=15)
+            prices = root.grab_current()
+            prices.event_generate("<Button-1>", x=-10, y=15)
+            self.wait_closed(prices)
             root.update()
             self.assertIsNone(root.grab_current())
             app.favorites = {1: ("Arc", False)}
@@ -149,8 +160,10 @@ class ViewportTableTest(unittest.TestCase):
             root.update()
             self.assertEqual(guide.yview()[1], 1)
             help_dialog.close()
+            self.wait_closed(help_dialog)
             self.assertIs(root.grab_current(), settings)
             settings.dismiss()
+            self.wait_closed(settings)
             self.assertFalse(root.attributes("-topmost"))
             for pinned, icon in ((True, "epingle-active"), (False, "epingle")):
                 app.pin_button.command()
@@ -166,6 +179,18 @@ class ViewportTableTest(unittest.TestCase):
                 self.assertEqual(app.favorite_list.winfo_width(), root.winfo_width() - 20)
             root.update()
             app.show_page("Catalogue")
+            root.update()
+            app.refresh_button.event_generate("<Enter>")
+            self.assertEqual(app.refresh_button.hint.popup.winfo_children()[0]["text"], "Mettre à jour le catalogue")
+            app.refresh_button.event_generate("<Leave>")
+            for source in ("Favoris", "Catalogue"):
+                app.show_page(source)
+                app.open_item("Arc", None)
+                self.assertEqual(app.active_tab, "Fiche")
+                root.focus_force()
+                root.update()
+                root.event_generate("<Escape>")
+                self.assertEqual(app.active_tab, source)
             for name in THEMES:
                 app.settings()
                 root.update()
@@ -201,6 +226,7 @@ class ViewportTableTest(unittest.TestCase):
                 center = gradient.get(gradient.width() // 2, 10)
                 self.assertTrue(all(abs(a - b) <= 1 for a, b in zip(center, channels(colors.WINE))))
                 next(w for w in dialog.actions.winfo_children() if w.text == "VALIDER").command()
+                self.wait_closed(dialog)
                 app.query.set(name)
                 root.update()
                 self.assertEqual(store.theme_name(), name)
@@ -228,6 +254,7 @@ class ViewportTableTest(unittest.TestCase):
             self.assertEqual(colors.name, "Bonta")
             self.assertEqual(field.get(), "Imagiro")
             next(w for w in dialog.actions.winfo_children() if w.text == "ANNULER").invoke()
+            self.wait_closed(dialog)
             root.update()
             self.assertEqual(colors.name, "Wabbit")
             self.assertEqual(store.theme_name(), "Wabbit")
@@ -238,6 +265,7 @@ class ViewportTableTest(unittest.TestCase):
             picker.choose("Pandala")
             root.update()
             picker.swatches["Pandala"].event_generate("<Escape>")
+            self.wait_closed(dialog)
             root.update()
             self.assertFalse(dialog.winfo_exists())
             self.assertEqual(colors.name, "Wabbit")
