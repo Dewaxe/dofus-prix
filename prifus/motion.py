@@ -1,6 +1,6 @@
 from time import monotonic
 
-from .chrome import composite_children
+from .chrome import clip_view
 
 
 def stop(widget):
@@ -10,7 +10,7 @@ def stop(widget):
         widget._motion_job = None
 
 
-def animate(widget, draw, done=None, duration=.26):
+def animate(widget, draw, done=None, duration=.23):
     """Run one transition per widget, replacing any unfinished motion."""
     if not hasattr(widget, "_motion_job"):
         widget.bind("<Destroy>", lambda _: stop(widget), add="+")
@@ -34,49 +34,66 @@ def animate(widget, draw, done=None, duration=.26):
         elif done:
             done()
 
-    # Let Tk map the destination and lay out its rows before starting the clock.
-    def ready():
-        widget._motion_job = None
-        widget.update_idletasks()
-        if widget.winfo_exists():
-            frame()
+    frame()
 
-    draw(0)
-    widget._motion_job = widget.after(1, ready)
+
+def reveal_from(dialog, button):
+    root = dialog.master
+    x = button.winfo_rootx() - root.winfo_rootx() + button.winfo_width() / 2
+    y = button.winfo_rooty() - root.winfo_rooty() + button.winfo_height() / 2
+
+    def reveal(progress):
+        if progress >= 1:
+            clip_view(dialog)
+            return
+        left = round(x * (1 - progress))
+        top = round(y * (1 - progress))
+        width = round(root.winfo_width() * progress)
+        height = round(root.winfo_height() * progress)
+        radius = round(min(width, height) * (1 - progress) / 2)
+        clip_view(dialog, (left, top, left + width, top + height), radius)
+
+    return reveal
 
 
 def slide(pages, previous, label):
     page = pages[label]
     container = page.master
     stop(container)
-    position = page.place_info().get("relx")
-    for name, child in pages.items():
-        if name != label and name != previous:
-            child.place_forget()
-    page.place(relwidth=1, relheight=1)
-    page.lift()
-    if not previous or not container.winfo_viewable():
-        if previous:
-            composite_children(container, False)
-        page.place_configure(relx=0)
-        if previous:
-            pages[previous].place_forget()
+    if not previous:
+        # Keep the actual tables laid out and ready underneath the active page.
+        for child in pages.values():
+            child.place(x=0, y=0, relwidth=1, relheight=1)
+        page.lift()
         return
-    order = list(pages)
-    composite_children(container, True)
-    direction = 1 if order.index(label) > order.index(previous) else -1
-    # Tk unmaps a completely clipped page. Keep one pixel inside the viewport
-    # so its virtual table can allocate the visible rows before the first move.
-    start = float(position) if position is not None else direction * (1 - 1 / container.winfo_width())
+
     old = pages[previous]
+    order = list(pages)
+    backward = order.index(label) < order.index(previous)
+    # Always clip the right-hand page. Reversing uses the exact same edge.
+    front, back = (old, page) if backward else (page, old)
+    start = getattr(front, "_visible_fraction", int(backward))
+    for child in pages.values():
+        if child is not front and hasattr(child, "_visible_fraction"):
+            clip_view(child)
+            del child._visible_fraction
 
     def move(progress):
-        offset = start * (1 - progress)
-        page.place_configure(relx=offset)
-        old.place_configure(relx=offset - direction)
+        fraction = start + (int(not backward) - start) * progress
+        front._visible_fraction = fraction
+        width = container.winfo_width()
+        clip_view(front, (round(width * (1 - fraction)), 0, width, container.winfo_height()))
 
     def finish():
-        old.place_forget()
-        composite_children(container, False)
+        page.lift()
+        clip_view(front)
+        if hasattr(front, "_visible_fraction"):
+            del front._visible_fraction
 
+    if not container.winfo_viewable():
+        finish()
+        return
+    move(0)
+    front.lift()
+    back.lower(front)
     animate(container, move, finish)

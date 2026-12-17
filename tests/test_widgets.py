@@ -8,6 +8,26 @@ from prifus.widgets import Amount, RowPrices, RowTitle, ViewportTable
 
 
 class ViewportTableTest(unittest.TestCase):
+    def test_reveal_opens_at_button_and_retraces_its_path(self):
+        from unittest.mock import patch
+        from prifus.motion import reveal_from
+
+        root = self.create_root(640, 800)
+        button = ttk.Frame(root)
+        button.place(x=20, y=700, width=60, height=30)
+        dialog = ttk.Frame(root)
+        root.update()
+        with patch("prifus.motion.clip_view") as clip:
+            reveal = reveal_from(dialog, button)
+            reveal(0)
+            self.assertEqual(clip.call_args.args[1], (50, 715, 50, 715))
+            reveal(.5)
+            middle = clip.call_args
+            reveal(1)
+            clip.assert_called_with(dialog)
+            reveal(.5)
+            self.assertEqual(clip.call_args, middle)
+
     def test_slide_reverses_without_resetting_position(self):
         from prifus.motion import slide
 
@@ -20,15 +40,18 @@ class ViewportTableTest(unittest.TestCase):
         slide(pages, "A", "B")
         root.after(110, root.quit)
         root.mainloop()
-        offset = float(pages["A"].place_info()["relx"])
-        self.assertTrue(-1 < offset < 0)
+        offset = pages["B"]._visible_fraction
+        self.assertTrue(0 < offset < 1)
         slide(pages, "B", "A")
-        self.assertAlmostEqual(float(pages["A"].place_info()["relx"]), offset)
+        self.assertAlmostEqual(pages["B"]._visible_fraction, offset)
         slide(pages, "A", "C")
         root.after(500, root.quit)
         root.mainloop()
-        self.assertFalse(pages["A"].winfo_ismapped())
-        self.assertFalse(pages["B"].winfo_ismapped())
+        for page in pages.values():
+            self.assertTrue(page.winfo_ismapped())
+            self.assertEqual(page.winfo_x(), 0)
+            self.assertFalse(hasattr(page, "_visible_fraction"))
+        self.assertIs(viewport.winfo_children()[-1], pages["C"])
         self.assertEqual(pages["C"].winfo_x(), 0)
         self.assertIsNone(viewport._motion_job)
 
@@ -120,6 +143,7 @@ class ViewportTableTest(unittest.TestCase):
             root.update()
             self.assertIsNone(root.grab_current())
             app.favorites = {1: ("Arc", False)}
+            app.refresh_favorites()
             app.show_page("Favoris")
             root.update()
             self.assertEqual(app.favorite_craft_total.displayed_amount[0], 101)
@@ -170,9 +194,13 @@ class ViewportTableTest(unittest.TestCase):
             root.update()
             root.geometry("620x640")
             root.update()
+            self.assertEqual(set(app.prepared), {"settings", "help", "prices"})
+            prepared = app.prepared["settings"][0]
+            self.assertGreater(prepared.panel.winfo_width(), 1)
             app.settings()
             root.update()
             settings = root.grab_current()
+            self.assertIs(settings, prepared)
             app.show_help()
             root.update()
             help_dialog = root.grab_current()
@@ -204,6 +232,16 @@ class ViewportTableTest(unittest.TestCase):
             root.update()
             app.show_page("Catalogue")
             root.update()
+            app.catalog_search.entry.focus_force()
+            root.update()
+            for _ in range(12):
+                root.focus_get().event_generate("<Tab>")
+                root.update()
+                focused = str(root.focus_get())
+                self.assertFalse(focused.startswith(str(app.pages["Favoris"]) + "."))
+                self.assertFalse(focused.startswith(str(app.pages["Fiche"]) + "."))
+                for cached, _ in app.prepared.values():
+                    self.assertFalse(focused.startswith(str(cached) + "."))
             app.refresh_button.event_generate("<Enter>")
             self.assertEqual(app.refresh_button.hint.popup.winfo_children()[0]["text"], "Mettre à jour le catalogue")
             app.refresh_button.event_generate("<Leave>")
@@ -218,7 +256,7 @@ class ViewportTableTest(unittest.TestCase):
             for name in THEMES:
                 app.settings()
                 root.update()
-                dialog = next(w for w in root.winfo_children() if isinstance(w, InlineDialog))
+                dialog = root.grab_current()
                 self.assertLessEqual(dialog.panel.winfo_reqheight(), 640)
                 self.assertLessEqual(dialog.panel.winfo_reqwidth(), 620)
                 picker = next(w for w in dialog.body.winfo_children() if isinstance(w, ThemePicker))
@@ -243,6 +281,9 @@ class ViewportTableTest(unittest.TestCase):
                 self.assertEqual(dialog["background"], colors.SUNKEN)
                 self.assertEqual(dialog.winfo_width(), root.winfo_width())
                 self.assertEqual(dialog.winfo_height(), root.winfo_height())
+                if dialog._motion_job:
+                    root.after(300, root.quit)
+                    root.mainloop()
                 self.assertIs(root.winfo_containing(root.winfo_rootx() + 2, root.winfo_rooty() + 2), dialog)
                 gradient = dialog.header.gradient
                 self.assertEqual(gradient.get(0, 10), tuple(channels(colors.HEADER_EDGE)))
@@ -261,7 +302,7 @@ class ViewportTableTest(unittest.TestCase):
 
             app.settings()
             root.update()
-            dialog = next(w for w in root.winfo_children() if isinstance(w, InlineDialog))
+            dialog = root.grab_current()
             picker = next(w for w in dialog.body.winfo_children() if isinstance(w, ThemePicker))
             field = next(w for group in dialog.body.winfo_children() for w in group.winfo_children()
                          if type(w) is ttk.Entry)
@@ -284,7 +325,7 @@ class ViewportTableTest(unittest.TestCase):
             self.assertEqual(store.theme_name(), "Wabbit")
             app.settings()
             root.update()
-            dialog = next(w for w in root.winfo_children() if isinstance(w, InlineDialog))
+            dialog = root.grab_current()
             picker = next(w for w in dialog.body.winfo_children() if isinstance(w, ThemePicker))
             picker.choose("Pandala")
             root.update()

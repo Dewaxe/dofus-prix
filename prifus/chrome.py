@@ -18,25 +18,23 @@ SW_SHOWMAXIMIZED = 3
 WPF_RESTORETOMAXIMIZED = 0x0002
 
 
-def composite_children(widget, enabled):
-    """Buffer a moving Tk subtree so Windows presents its children together."""
+def clip_view(widget, bounds=None, radius=0):
+    """Clip the entire child window, including all its native controls."""
     if sys.platform != "win32":
         return
-    hwnd = widget.winfo_id()
-    user = ctypes.windll.user32
-    get_style = user.GetWindowLongW
-    set_style = user.SetWindowLongW
-    get_style.argtypes = (wintypes.HWND, ctypes.c_int)
-    set_style.argtypes = (wintypes.HWND, ctypes.c_int, wintypes.LONG)
-    extended_style = -20
-    composited = 0x02000000  # WS_EX_COMPOSITED
-    style = get_style(hwnd, extended_style)
-    if enabled and not style & composited:
-        widget._buffered = bool(set_style(hwnd, extended_style, style | composited)
-                                or get_style(hwnd, extended_style) & composited)
-    elif not enabled and getattr(widget, "_buffered", False):
-        set_style(hwnd, extended_style, style & ~composited)
-        widget._buffered = False
+    gdi = ctypes.windll.gdi32
+    apply = ctypes.windll.user32.SetWindowRgn
+    apply.argtypes = (wintypes.HWND, wintypes.HRGN, wintypes.BOOL)
+    region = None
+    if bounds is not None:
+        create = gdi.CreateRoundRectRgn
+        create.argtypes = (ctypes.c_int,) * 6
+        create.restype = wintypes.HRGN
+        left, top, right, bottom = bounds
+        region = create(left, top, right + 1, bottom + 1, radius * 2, radius * 2)
+    if not apply(widget.winfo_id(), region, True) and region:
+        # Windows takes ownership only on success.
+        gdi.DeleteObject(wintypes.HGDIOBJ(region))
 
 
 class WindowPlacement(ctypes.Structure):

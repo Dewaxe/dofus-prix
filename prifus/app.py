@@ -14,7 +14,7 @@ from . import APP_NAME, VERSION
 from .assets import APP_ICON, item_gradient, favorite_stars, load_icons, round_icon
 from .catalog import fetch_icon, load_catalog, normalize, refresh_catalog
 from .chrome import (
-    bind_window_drag, bind_window_rounding, remove_native_caption, restore_window_placement, set_app_id,
+    bind_window_drag, bind_window_rounding, clip_view, remove_native_caption, restore_window_placement, set_app_id,
     window_placement,
 )
 from .controls import GameButton, InlineDialog, SearchBox, TableCheckbutton, Tabs, banner_font, banner_title, header_gradient
@@ -64,13 +64,15 @@ class App:
         self.favorite_row_server = None
         self.favorite_recipe_server = None
         self.favorite_tab = None
-        self.favorite_dirty = set()
+        self.prepared = {}
+        self.open_dialogs = set()
+        self.prepare_job = None
+        root.bind("<Destroy>", self.cancel_preparation, add="+")
         self.favorite_draw_job = None
         self.selected_part = None
         self.favorite_selected_part = None
         self.prices = {}
         self.catalog_costs = {}
-        self.catalog_stale = True
         self.active_tab = None
         self.custom_header = False
         root.title(f"{APP_NAME} {VERSION}")
@@ -88,6 +90,8 @@ class App:
         self.item_lot = tk.StringVar(root)
 
         self.sheet_origin = None
+        root.bind("<Tab>", self.page_focus, add="+")
+        root.bind("<Shift-Tab>", lambda e: self.page_focus(e, True), add="+")
         root.bind("<Escape>", self.return_from_sheet, add="+")
         self.build_layout()
         self.show_page("Fiche")
@@ -104,6 +108,7 @@ class App:
         root.update_idletasks()
         self.configure_window_header()
         self.show_saved_window()
+        self.queue_preparation()
 
     def show_saved_window(self):
         saved = self.store.window_placement()
@@ -231,6 +236,22 @@ class App:
             self.maximize_button.image = icon
             self.maximize_button.draw()
 
+    def page_focus(self, event, reverse=False):
+        # Tk considers covered siblings viewable when traversing with Tab.
+        hidden = tuple(str(page) + "." for pages, current in (
+            (self.pages, self.active_tab), (self.favorite_pages, self.favorite_tab)
+        ) for label, page in pages.items() if label != current)
+        hidden += tuple(str(window) + "." for window, _ in self.prepared.values())
+        target = event.widget
+        visited = set()
+        while target and target not in visited:
+            visited.add(target)
+            target = target.tk_focusPrev() if reverse else target.tk_focusNext()
+            if target and not str(target).startswith(hidden):
+                target.focus_set()
+                break
+        return "break"
+
     def show_page(self, label):
         if self.active_tab == label:
             return
@@ -240,10 +261,6 @@ class App:
         slide(self.pages, self.active_tab, label)
         self.tabs.set_active(label)
         self.active_tab = label
-        if label == "Favoris":
-            self.queue_favorites()
-        elif label == "Catalogue" and self.catalog_stale:
-            self.refresh_catalog_view()
 
     def build_catalog(self, parent):
         controls = ttk.Frame(parent, style="Surface.TFrame", padding=(12, 9))
@@ -301,7 +318,6 @@ class App:
         slide(self.favorite_pages, self.favorite_tab, label)
         self.favorite_tab = label
         self.favorite_tabs.set_active(label)
-        self.queue_favorites()
 
     def build_totals(self, parent, headings):
         footer = ttk.Frame(parent, style="Surface.TFrame", padding=(0, 4))
@@ -385,7 +401,6 @@ class App:
                   reverse=True)
         self.catalog_list.set_rows(rows, reset=reset)
         self.catalog_count.set(f"{format_amount(len(rows))} objets" if self.catalog else "Catalogue en cours de chargement")
-        self.catalog_stale = False
 
     def refresh_readings(self):
         server = self.server.get()
@@ -400,9 +415,7 @@ class App:
                 self.seen[item.id] = max(seen, self.seen.get(item.id, ""))
             else:
                 self.legacy_history[name, item_id] = seen
-        self.catalog_stale = True
-        if self.active_tab == "Catalogue":
-            self.refresh_catalog_view()
+        self.refresh_catalog_view()
         self.refresh_favorites()
 
     def update_server_caption(self):
@@ -712,7 +725,7 @@ class App:
         for entry in getattr(self.table, "entries", ()):
             self.outline_ingredient(entry, self.selected_part)
 
-    def open_prices(self, part, icon=None):
+    def build_prices(self):
         # Separate windows keep the price panel opaque over the translucent shade.
         shade = tk.Toplevel(self.root, background="#303030")
         host = tk.Toplevel(shade)
@@ -727,25 +740,41 @@ class App:
         dialog.body.configure(padding=0)
         banner = tk.Canvas(dialog.body, width=318, height=76, highlightthickness=0, background=colors.SURFACE)
         banner.pack(fill="x")
+        frame = ttk.Frame(dialog.body, style="Surface.TFrame", padding=(12, 9))
+        frame.pack(fill="x")
+        frame.columnconfigure(1, weight=1)
+        close = GameButton(dialog.actions, "Fermer", dialog.dismiss)
+        close.pack(side="right")
+        dialog.bind("<Button-1>", dialog.dismiss)
+        shade.bind("<Button-1>", dialog.dismiss)
+        gradient = item_gradient(banner, 318, 76)
+        rows = self.build_lots(frame)
+
+        def show(part, icon):
+            for window in (host, shade):
+                window.attributes("-topmost", self.root.attributes("-topmost"))
+            self.lot_frame = frame
+            self.show_details(rows, self.get_prices(*part))
+            self.present_prices(part, icon, dialog, banner, gradient, close)
+        return shade, show
+
+    def open_prices(self, part, icon=None):
+        self.take_dialog("prices", self.build_prices, part, icon)
+
+    def present_prices(self, part, icon, dialog, banner, gradient, close):
+        host = dialog.master
+        shade = host.master
         title = banner.create_text(81, 0, text=part[0], width=226, anchor="w", fill=colors.TEXT,
                                    font=("Open Sans SemiBold", 13))
         bounds = banner.bbox(title)
         height = max(76, bounds[3] - bounds[1] + 20)
         banner.configure(height=height)
         banner.coords(title, 81, height // 2)
-        banner.gradient = item_gradient(banner, 318, height)
+        banner.gradient = gradient if height == 76 else item_gradient(banner, 318, height)
         banner.tag_lower(banner.create_image(0, 0, anchor="nw", image=banner.gradient))
         banner.item = self.resolve_item(*part)
         banner.art = banner.create_image(40, height // 2, image=self.icon(banner.item, full_size=True))
         self.lot_banner = banner
-        frame = self.lot_frame = ttk.Frame(dialog.body, style="Surface.TFrame", padding=(12, 9))
-        frame.pack(fill="x")
-        frame.columnconfigure(1, weight=1)
-        self.show_details(frame, self.get_prices(*part))
-        close = GameButton(dialog.actions, "Fermer", dialog.dismiss)
-        close.pack(side="right")
-        dialog.bind("<Button-1>", dialog.dismiss)
-        shade.bind("<Button-1>", dialog.dismiss)
         host.update_idletasks()
         w, h = dialog.panel.winfo_reqwidth(), dialog.panel.winfo_reqheight()
         x, y = self.root.winfo_rootx(), self.root.winfo_rooty()
@@ -786,20 +815,28 @@ class App:
         for slot in self.favorite_recipe_list.slots:
             self.outline_ingredient(slot.controls, self.favorite_selected_part)
 
-    def show_details(self, frame, prices):
-        offers = prices.offers or {}
+    def build_lots(self, frame):
+        rows = {}
         for index, size in enumerate(LOTS, 1):
-            amount, date = offers.get(size, (None, prices.no_offers_at))
             ttk.Label(frame, text=f"Lot de {format_amount(size)}", style="SurfaceMuted.TLabel").grid(
                 row=index, column=0, sticky="w", padx=(0, 9),
             )
-            price = MoneyLabel(frame, self.currency, style="ItemMarket.TLabel" if amount else "SurfaceMuted.TLabel")
-            price.show(amount, empty="Aucune offre" if date else UNKNOWN, date=date)
+            price = MoneyLabel(frame, self.currency)
             price.grid(row=index, column=1, sticky="e", padx=(0, 10))
+            label = ttk.Label(frame, style="SurfaceMuted.TLabel")
+            label.grid(row=index, column=2, sticky="w")
+            rows[size] = price, label
+        return rows
+
+    def show_details(self, rows, prices):
+        offers = prices.offers or {}
+        for size, (price, label) in rows.items():
+            amount, date = offers.get(size, (None, prices.no_offers_at))
+            price.configure(style="ItemMarket.TLabel" if amount else "SurfaceMuted.TLabel")
+            price.show(amount, empty="Aucune offre" if date else UNKNOWN, date=date)
+            label.reading_date = date
             if date:
-                label = ttk.Label(frame, text=relative_date(date), style="SurfaceMuted.TLabel")
-                label.reading_date = date
-                label.grid(row=index, column=2, sticky="w")
+                label.configure(text=relative_date(date))
 
     def update_favorite_button(self):
         item = self.resolve_item(self.name, self.item_id) if self.name else None
@@ -826,12 +863,7 @@ class App:
         self.refresh_favorites()
 
     def refresh_favorites(self):
-        self.favorite_dirty.update(self.favorite_pages)
-        self.queue_favorites()
-
-    def queue_favorites(self):
-        if (self.active_tab == "Favoris" and self.favorite_tab in self.favorite_dirty
-                and self.favorite_draw_job is None):
+        if self.favorite_draw_job is None:
             self.favorite_draw_job = self.root.after_idle(self.draw_favorites)
 
     def build_favorite_row(self, table, row):
@@ -908,11 +940,6 @@ class App:
 
     def draw_favorites(self):
         self.favorite_draw_job = None
-        label = self.favorite_tab
-        if self.active_tab != "Favoris" or label not in self.favorite_dirty:
-            return
-        self.favorite_dirty.remove(label)
-        listing = label == "Liste"
         server = self.server.get()
         entries = sorted(self.favorites, key=lambda item_id: (normalize(self.favorites[item_id][0]), item_id))
         rows = []
@@ -923,13 +950,12 @@ class App:
             name, skip = self.favorites[item_id]
             item = self.resolve_item(name, item_id)
             recipe = self.recipe_for(name, item_id, item)
-            if listing:
-                output, price, craft = self.item_costs(name, item_id, item)
-                if recipe and self.favorite_best.get():
-                    craft = self.ingredients_cost(recipe[1], best=True)
-                rows.append((server, item_id, name, skip, item, recipe, output, price, craft))
-                if not skip:
-                    hdv_prices.append(price)
+            output, price, craft = self.item_costs(name, item_id, item)
+            if recipe and self.favorite_best.get():
+                craft = self.ingredients_cost(recipe[1], best=True)
+            rows.append((server, item_id, name, skip, item, recipe, output, price, craft))
+            if not skip:
+                hdv_prices.append(price)
             if skip:
                 continue
             if recipe:
@@ -946,25 +972,22 @@ class App:
         if recipes_missing:
             total = Quote(date=total.date)
             remaining = Quote(date=remaining.date)
-        if listing:
-            self.favorite_list.set_rows(rows, reset=self.favorite_row_server != server)
-            self.favorite_row_server = server
-            prompt = "Ajoutez des favoris depuis leur fiche." if server else "Sélectionnez un serveur."
-            self.favorite_empty.configure(text="" if entries else prompt)
-            self.show_quote(self.favorite_hdv_total, total_quote(hdv_prices), "Item", empty="Incomplet")
-            self.show_quote(self.favorite_craft_total, total, "Item", empty="Incomplet")
-            self.show_quote(self.favorite_craft_remaining, remaining, "Item", empty="Incomplet")
-        else:
-            self.favorite_recipe_list.set_rows(self.favorite_parts, reset=self.favorite_recipe_server != server)
-            self.favorite_recipe_server = server
-            self.show_quote(self.favorite_recipe_total, total, "Item", empty="Incomplet")
-            self.show_quote(self.favorite_recipe_remaining, remaining, "Item", empty="Incomplet")
-            self.favorite_recipe_empty.configure(text=(
-                "Au moins une recette est indisponible." if recipes_missing else
-                "" if self.favorite_parts else "Aucun ingrédient à acheter pour les favoris inclus."
-            ))
-            self.update_favorite_details()
-
+        self.favorite_list.set_rows(rows, reset=self.favorite_row_server != server)
+        self.favorite_row_server = server
+        prompt = "Ajoutez des favoris depuis leur fiche." if server else "Sélectionnez un serveur."
+        self.favorite_empty.configure(text="" if entries else prompt)
+        self.show_quote(self.favorite_hdv_total, total_quote(hdv_prices), "Item", empty="Incomplet")
+        self.show_quote(self.favorite_craft_total, total, "Item", empty="Incomplet")
+        self.show_quote(self.favorite_craft_remaining, remaining, "Item", empty="Incomplet")
+        self.favorite_recipe_list.set_rows(self.favorite_parts, reset=self.favorite_recipe_server != server)
+        self.favorite_recipe_server = server
+        self.show_quote(self.favorite_recipe_total, total, "Item", empty="Incomplet")
+        self.show_quote(self.favorite_recipe_remaining, remaining, "Item", empty="Incomplet")
+        self.favorite_recipe_empty.configure(text=(
+            "Au moins une recette est indisponible." if recipes_missing else
+            "" if self.favorite_parts else "Aucun ingrédient à acheter pour les favoris inclus."
+        ))
+        self.update_favorite_details()
     def refresh_relative_dates(self):
         self.catalog_list.refresh()
         self.favorite_list.refresh()
@@ -1067,6 +1090,12 @@ class App:
         self.heading.itemconfigure(self.heading.art, image=image)
 
     def apply_icons(self):
+        # Defer image decoding and table redraws while a reveal is in progress.
+        for view in (self.root.grab_current(), self.pages["Fiche"].master,
+                     self.favorite_pages["Liste"].master):
+            if getattr(view, "_motion_job", None):
+                self.root.after(50, self.apply_icons)
+                return
         changed = False
         for _ in range(6):
             try:
@@ -1091,7 +1120,8 @@ class App:
                 self.show_item_art(item)
             if self.ingredient_parts is not None:
                 self.update_ingredient_table(self.table, self.ingredient_parts)
-            self.refresh_favorites()
+            self.favorite_list.refresh()
+            self.favorite_recipe_list.refresh()
             self.catalog_list.refresh()
         self.root.after(120, self.apply_icons)
 
@@ -1113,7 +1143,11 @@ class App:
         self.root.update_idletasks()
         for widget in self.root.pack_slaves():
             widget.destroy()
+        for window, _ in self.prepared.values():
+            window.destroy()
+        self.prepared.clear()
         self.load_theme(name)
+        self.queue_preparation()
         self.active_tab = self.favorite_tab = None
         self.build_layout()
         self.best.set(best)
@@ -1126,17 +1160,54 @@ class App:
         self.capture_button.set_enabled(capture)
         self.refresh_button.set_enabled(refresh)
         self.catalog_list.selected, self.catalog_list.offset = selected, offset
-        self.catalog_stale = True
         self.show_favorite_tab(favorite)
         self.refresh_favorites()
+        self.refresh_catalog_view()
         self.show_page(page)
         if self.name:
             self.display(self.name, self.item_id)
 
+    def cancel_preparation(self, event):
+        if event.widget is self.root and self.prepare_job:
+            self.root.after_cancel(self.prepare_job)
+
+    def queue_preparation(self):
+        if self.prepare_job is None:
+            self.prepare_job = self.root.after_idle(self.prepare_dialogs)
+
+    def prepare_dialogs(self):
+        self.prepare_job = None
+        for name, build in (("settings", self.build_settings), ("help", self.build_help),
+                            ("prices", self.build_prices)):
+            if name in self.prepared or name in self.open_dialogs:
+                continue
+            self.prepared[name] = build()
+            window, _ = self.prepared[name]
+            if isinstance(window, InlineDialog):
+                # Lay out and paint the controls below the visible application.
+                clip_view(window, (0, 0, 0, 0))
+                window.lower()
+                window.place(x=0, y=0, relwidth=1, relheight=1)
+
+    def take_dialog(self, name, build, *args):
+        window, show = self.prepared.pop(name, None) or build()
+        self.open_dialogs.add(name)
+
+        def replenish(event):
+            if event.widget is window:
+                self.open_dialogs.discard(name)
+                self.queue_preparation()
+
+        window.bind("<Destroy>", replenish, add="+")
+        show(*args)
+
     def show_help(self):
+        self.take_dialog("help", self.build_help)
+
+    def build_help(self):
         dialog = InlineDialog(self.root, f"Comment utiliser {APP_NAME}")
-        width = min(650, self.root.winfo_width() - 70)
-        height = min(600, self.root.winfo_height() - 165)
+        width = min(650, max(620, self.root.winfo_width()) - 70)
+        height = min(600, max(640, self.root.winfo_height()) - 165)
         content = ttk.Frame(dialog.body, style="Surface.TFrame", width=width, height=height)
         content.pack()
         content.pack_propagate(False)
@@ -1187,9 +1258,18 @@ class App:
 
         close = GameButton(dialog.actions, "Fermer", dialog.close)
         close.pack(side="right")
-        dialog.open(guide, motion=dialog.slide_panel)
+
+        def show():
+            content.configure(width=min(650, self.root.winfo_width() - 70),
+                              height=min(600, self.root.winfo_height() - 165))
+            dialog.open(guide, origin=self.help_button)
+
+        return dialog, show
 
     def settings(self):
+        self.take_dialog("settings", self.build_settings)
+
+    def build_settings(self):
         original = colors.name
         dialog = InlineDialog(self.root, "Paramètres",
                               on_dismiss=lambda: self.apply_theme(original))
@@ -1236,7 +1316,8 @@ class App:
         ttk.Label(content, text="Informations", style="Section.TLabel").pack(anchor="w")
         ttk.Label(content, textvariable=self.catalog_status, style="Small.TLabel").pack(anchor="w", pady=(2, 0))
         ttk.Label(content, text=f"{APP_NAME} {VERSION}", style="Small.TLabel").pack(anchor="w")
-        GameButton(actions, "Aide", self.show_help).pack(side="left")
+        help_button = GameButton(actions, "Aide", self.show_help)
+        help_button.pack(side="left")
 
         def add():
             name = clean_name(new_name.get())
@@ -1293,7 +1374,13 @@ class App:
         field.bind("<Return>", lambda _: add())
         GameButton(actions, "Valider", save, primary=True).pack(side="right")
         GameButton(actions, "Annuler", dialog.dismiss).pack(side="right", padx=(0, 7))
-        dialog.open(selector if servers else field, motion=dialog.slide_panel)
+
+        def show():
+            self.help_button = help_button
+            selected.set(self.server.get())
+            dialog.open(selector if servers else field, origin=self.settings_button)
+
+        return dialog, show
 
     def confirm_server_deletion(self, name, on_delete):
         dialog = InlineDialog(self.root, "Supprimer le serveur ?")

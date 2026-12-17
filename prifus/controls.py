@@ -2,7 +2,7 @@ import tkinter as tk
 from math import exp
 from tkinter import font, ttk
 
-from .motion import animate
+from .motion import animate, reveal_from
 from .assets import corner_coverages, rgba_image, rounded_image
 from .palette import colors, blend, channels, scale
 
@@ -497,14 +497,13 @@ class InlineDialog(tk.Frame):
             corner.delete("all")
             corner.create_image(-x * radius, -radius, anchor="nw", image=self.corner_mask)
 
-    def slide_panel(self, progress):
-        self.panel.place_configure(y=round(42 * (1 - progress)))
-
     def render_motion(self, progress):
         self.progress = progress
         self.motion(progress)
 
-    def open(self, focus, *, motion=None):
+    def open(self, focus, *, motion=None, origin=None):
+        if origin is not None:
+            motion = reveal_from(self, origin)
         self.motion = motion
         self.closing = False
         if motion:
@@ -524,7 +523,8 @@ class InlineDialog(tk.Frame):
         self.add_bindtag(self, self.tag)
         self.place(x=0, y=0, relwidth=1, relheight=1)
         self.lift()
-        self.update_idletasks()
+        if not self.winfo_viewable():
+            self.update_idletasks()
         self.grab_set()
         focus.focus_set()
         if motion:
