@@ -2,7 +2,7 @@ import tkinter as tk
 from dataclasses import dataclass
 from tkinter import font, ttk
 
-from .assets import rgba_image, swatch_pixels
+from .assets import favorite_stars, item_gradient, rgba_image, swatch_pixels
 from .controls import rounded_box
 from .model import UNKNOWN, format_amount, relative_date
 from .palette import THEMES, colors
@@ -84,11 +84,65 @@ def favorite_hint(active):
     return "Retirer des favoris" if active else "Ajouter aux favoris"
 
 
-class FavoriteButton(tk.Button):
+class ItemHeading(tk.Canvas):
+    def __init__(self, parent, command):
+        super().__init__(parent, width=1, height=90, highlightthickness=0, background=colors.SURFACE)
+        style = ttk.Style(self)
+        heading = font.Font(root=self, font=style.lookup("Heading.TLabel", "font"))
+        self.backdrop = self.create_image(0, 0, anchor="nw")
+        self.art = self.create_image(48, 45)
+        self.title = self.create_text(96, 9, anchor="nw", font=heading, fill=colors.TEXT)
+        self.metadata = self.create_text(96, 0, anchor="nw", font="TkDefaultFont", fill=colors.TEXT)
+        self.recipe = self.create_text(96, 0, anchor="nw", font=style.lookup("Small.TLabel", "font"),
+                                       fill=colors.TEXT)
+        self.title_font = heading
+        self.favorite = FavoriteButton(self, favorite_stars(self, heading.metrics("ascent")), command)
+        self.gradient = None
+        self.bind("<Configure>", lambda _: self.layout())
+
+    def show(self, title, metadata, recipe):
+        for slot, text in zip((self.title, self.metadata, self.recipe), (title, metadata, recipe)):
+            self.itemconfigure(slot, text=text)
+        self.layout()
+
+    def layout(self):
+        width = self.winfo_width()
+        if width < 2:
+            return
+        size = self.favorite.winfo_reqwidth()
+        # Keep the star clear of the dark end of the gradient.
+        available = max(1, width - 100 - width // 10)
+        self.itemconfigure(self.title, width=max(1, available - size - 8))
+        _, top, right, bottom = self.bbox(self.title)
+        x, y = right + 6, (top + bottom - size) // 2
+        for slot in (self.metadata, self.recipe):
+            if self.itemcget(slot, "text"):
+                self.coords(slot, 96, bottom + 2)
+                self.itemconfigure(slot, width=available)
+                bottom = self.bbox(slot)[3]
+        height = max(90, bottom + 9)
+        if not self.gradient or (width, height) != (self.gradient.width(), self.gradient.height()):
+            self.configure(height=height)
+            self.gradient = item_gradient(self, width, height)
+            self.itemconfigure(self.backdrop, image=self.gradient)
+            self.coords(self.art, 48, height // 2)
+        self.favorite.place(x=x, y=y)
+        self.favorite.coords(self.favorite.backdrop, -x, -y)
+        self.favorite.itemconfigure(self.favorite.backdrop, image=self.gradient)
+
+
+class FavoriteButton(tk.Canvas):
     def __init__(self, parent, stars, command):
-        super().__init__(parent, command=command, background=colors.SURFACE, activebackground=colors.SURFACE,
-                         borderwidth=0, highlightthickness=0, relief="flat", overrelief="flat",
-                         image=stars[0], padx=0, pady=0)
+        super().__init__(parent, width=stars[0].width(), height=stars[0].height(),
+                         background=colors.SURFACE, highlightthickness=0)
+        self.backdrop = self.create_image(0, 0, anchor="nw")
+        self.icon = self.create_image(0, 0, anchor="nw", image=stars[0])
+        self.invoke_command = command
+        self.bind("<ButtonRelease-1>", self.release)
+        self.bind("<space>", lambda _: self.invoke())
+        self.bind("<Return>", lambda _: self.invoke())
+        self.bind("<FocusIn>", lambda _: self.paint())
+        self.bind("<FocusOut>", lambda _: self.paint())
         self.stars = stars
         self.hovered = False
         self.hint = ReadingHint(self, show_date=False)
@@ -96,16 +150,29 @@ class FavoriteButton(tk.Button):
         self.bind("<Leave>", self.hover, add="+")
         self.update_state(False, False)
 
+    def release(self, event):
+        if 0 <= event.x < self.winfo_width() and 0 <= event.y < self.winfo_height():
+            self.invoke()
+
+    def invoke(self):
+        if self.enabled:
+            self.invoke_command()
+
     def hover(self, event):
         self.hovered = event.type == tk.EventType.Enter
         self.paint()
 
     def paint(self):
-        self.configure(image=self.stars[2 if self.active else int(self.hovered and self.enabled)])
+        focused = self.focus_get() == self and self.enabled
+        self.itemconfigure(self.icon, image=self.stars[2 if self.active else int(self.hovered and self.enabled)])
+        self.delete("focus")
+        if focused:
+            self.create_rectangle(0, 0, self.winfo_reqwidth() - 1, self.winfo_reqheight() - 1,
+                                  outline=colors.TEXT, tags="focus")
 
     def update_state(self, active, enabled):
         self.active, self.enabled = active, enabled
-        self.configure(state="normal" if enabled else "disabled", cursor="hand2" if enabled else "")
+        self.configure(takefocus=enabled, cursor="hand2" if enabled else "")
         self.paint()
         self.hint.text = favorite_hint(active) if enabled else ""
         if self.hint.popup:

@@ -127,7 +127,19 @@ def round_icon(image, radius=4):
     return image
 
 
-def favorite_stars(master, size=22, *, detail=False):
+def item_gradient(master, width, height):
+    # The glow fades into the solid price column at the right edge.
+    light = blend(colors.WINE, colors.TEXT, .17)
+    shades = [channels(blend(colors.SURFACE, light, i / 255)) for i in range(256)]
+    horizontal = [(1 - (x / (width - 1)) ** 5) ** .55 for x in range(width)]
+    data = bytearray(f"P6 {width} {height} 255\n".encode())
+    for y in range(height):
+        intensity = 178 + 77 * y / (height - 1)
+        data.extend(b"".join(shades[round(intensity * weight)] for weight in horizontal))
+    return tk.PhotoImage(master=master, data=bytes(data), format="PPM")
+
+
+def favorite_stars(master, size=22):
     # Round the five tips by expanding the inset polygon with a circular brush.
     # Work in the same coordinates for both the catalogue and the item heading.
     points = [(11, 3), (13.3, 8), (18.5, 8), (14.6, 12), (15.5, 17),
@@ -173,14 +185,7 @@ def favorite_stars(master, size=22, *, detail=False):
             alpha = face + shadow * opacity
             rows.extend(round(channel * face / alpha) if alpha else 0 for channel in color)
             rows.append(round(255 * alpha / 16))
-        image = rgba_image(master, size, size, rows)
-        if not detail:
-            return image
-        diameter = size + 8
-        background = rounded_image(master, diameter, diameter, diameter // 2,
-                                   blend(colors.SURFACE, colors.TEXT, .36))
-        background.tk.call(str(background), 'copy', str(image), '-to', 4, 4)
-        return background
+        return rgba_image(master, size, size, rows)
 
     return (render(channels(colors.SUNKEN), .12), render(channels(scale(colors.SUNKEN, 1.2)), .18),
             render(channels(colors.GOLD), .35))

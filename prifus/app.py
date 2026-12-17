@@ -7,11 +7,11 @@ from collections import Counter, deque
 from pathlib import Path
 from queue import Empty, LifoQueue, Queue
 from threading import Thread
-from tkinter import font, ttk
+from tkinter import ttk
 from types import SimpleNamespace
 
 from . import APP_NAME, VERSION
-from .assets import APP_ICON, favorite_stars, load_icons, round_icon, rounded_image
+from .assets import APP_ICON, favorite_stars, load_icons, round_icon
 from .catalog import fetch_icon, load_catalog, normalize, refresh_catalog
 from .chrome import (
     bind_top_resize, bind_window_drag, bind_window_rounding, remove_native_caption, restore_window_placement, set_app_id,
@@ -25,7 +25,7 @@ from .model import (
 from .scan import combine_readings, reading_parts, scan_frame
 from .palette import colors
 from .theme import configure_theme, dark_caption, dialog_shell, show_dialog
-from .widgets import ThemePicker, Amount, FavoriteButton, MoneyLabel, Row, RowList, RowTitle, ScrollTable, ViewportTable
+from .widgets import ThemePicker, Amount, ItemHeading, MoneyLabel, Row, RowList, RowTitle, ScrollTable, ViewportTable
 from .windows import game_windows, watch
 
 
@@ -84,9 +84,6 @@ class App:
         self.catalog_status = tk.StringVar(root, "Chargement du catalogue…")
         self.query = tk.StringVar(root)
         self.catalog_count = tk.StringVar(root)
-        self.title = tk.StringVar(root)
-        self.item_metadata = tk.StringVar(root)
-        self.recipe_state = tk.StringVar(root)
         self.item_lot = tk.StringVar(root)
 
         self.build_layout()
@@ -336,41 +333,19 @@ class App:
 
         self.comparison = ttk.Frame(parent, style="Surface.TFrame")
         self.comparison.columnconfigure(0, weight=1)
-        overview = ttk.Frame(self.comparison, style="Surface.TFrame", padding=(12, 9))
+        overview = ttk.Frame(self.comparison, style="Surface.TFrame", padding=(0, 0, 12, 0))
         overview.grid(row=0, column=0, sticky="ew")
-        self.item_art = tk.Canvas(overview, width=72, height=72, background=colors.SURFACE, highlightthickness=0)
-        self.item_art.pack(side="left", padx=(0, 12))
-        self.item_border = rounded_image(self.item_art, 70, 70, 8, colors.BORDER)
-        self.item_background = rounded_image(self.item_art, 68, 68, 7, colors.RAISED)
-        self.item_art.create_image(36, 36, image=self.item_border)
-        self.item_art.create_image(36, 36, image=self.item_background)
-        self.artwork_slot = self.item_art.create_image(36, 36)
-        self.artwork_corners = self.item_art.create_image(36, 36)
-        self.artwork_mask = None
-        heading = ttk.Frame(overview, style="Surface.TFrame")
-        title_row = ttk.Frame(heading, style="Surface.TFrame")
-        title_row.pack(fill="x")
-        title = ttk.Label(title_row, textvariable=self.title, style="Heading.TLabel", wraplength=380)
-        title.pack(side="left")
-        title_font = font.Font(root=heading, font=ttk.Style(heading).lookup("Heading.TLabel", "font"))
-        size = title_font.metrics("ascent")
-        self.favorite_button = FavoriteButton(title_row, favorite_stars(heading, size, detail=True), self.toggle_favorite)
-        self.favorite_button.pack(side="left", padx=(6, 0))
-        reserved = self.favorite_button.winfo_reqwidth() + 10
-        title_row.bind("<Configure>", lambda event: title.configure(wraplength=max(1, event.width - reserved)))
-        ttk.Label(heading, textvariable=self.item_metadata, style="SurfaceMuted.TLabel").pack(anchor="w")
-        self.recipe_caption = ttk.Label(heading, textvariable=self.recipe_state, style="Small.TLabel")
-        self.recipe_caption.pack(anchor="w")
-
+        self.heading = ItemHeading(overview, self.toggle_favorite)
+        self.favorite_button = self.heading.favorite
         prices = ttk.Frame(overview, style="Surface.TFrame")
         prices.pack(side="right", anchor="e", padx=(9, 0))
         self.item_market = MoneyLabel(prices, self.currency)
         self.item_market.pack(anchor="e")
         self.item_lot_label = ttk.Label(prices, textvariable=self.item_lot, style="Small.TLabel")
         self.item_lot_label.pack(anchor="e")
-        heading.pack(side="left", fill="both", expand=True)
+        self.heading.pack(side="left", fill="both", expand=True)
 
-        self.cost_cards = ttk.Frame(self.comparison, style="Surface.TFrame", padding=(12, 0, 12, 8))
+        self.cost_cards = ttk.Frame(self.comparison, style="Surface.TFrame", padding=(12, 8, 12, 8))
         self.cost_cards.grid(row=1, column=0, sticky="ew")
         self.cost_labels = [
             self.build_cost_card(self.cost_cards, label, column)
@@ -519,7 +494,6 @@ class App:
             return
         self.empty.place_forget()
         self.comparison.pack(fill="both", expand=True)
-        self.title.set(name)
         item = self.resolve_item(name, item_id)
         self.show_item_art(item)
         metadata = []
@@ -527,7 +501,6 @@ class App:
             metadata.append(f"Niveau {item.level}")
         if item and item.kind:
             metadata.append(item.kind)
-        self.item_metadata.set(" · ".join(metadata))
         self.update_favorite_button()
         recipe = self.recipe_for(name, item_id, item)
         parts = recipe[1] if recipe else ()
@@ -537,16 +510,14 @@ class App:
         self.ingredient_parts = parts
         self.update_ingredient_table(self.table, parts)
         if recipe is False:
-            self.recipe_caption.pack_forget()
+            caption = ""
             self.cost_cards.grid_remove()
         else:
             count = len(parts)
-            self.recipe_state.set(
-                "Recette indisponible" if recipe is None else f"{count} ingrédient" + ("s" if count != 1 else "")
-            )
-            self.recipe_caption.pack(anchor="w")
+            caption = "Recette indisponible" if recipe is None else f"{count} ingrédient" + ("s" if count != 1 else "")
             self.cost_cards.grid()
             self.update_craft_totals(price, full, recipe)
+        self.heading.show(name, " · ".join(metadata), caption)
         if parts:
             self.table.grid()
         else:
@@ -1023,13 +994,7 @@ class App:
 
     def show_item_art(self, item):
         image = self.icon(item, full_size=True)
-        self.item_art.itemconfigure(self.artwork_slot, image=image)
-        if image:
-            width, height = image.width(), image.height()
-            mask = self.artwork_mask
-            if mask is None or (width, height) != (mask.width(), mask.height()):
-                self.artwork_mask = rounded_image(self.item_art, width, height, 7, colors.RAISED, cutout=True)
-        self.item_art.itemconfigure(self.artwork_corners, image=self.artwork_mask if image else "")
+        self.heading.itemconfigure(self.heading.art, image=image)
 
     def apply_icons(self):
         changed = False

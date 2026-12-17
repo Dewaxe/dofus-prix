@@ -221,11 +221,16 @@ class ViewportTableTest(unittest.TestCase):
         root.update()
         self.assertEqual(favorites, {7})
         self.assertEqual(button.hint.text, "Retirer des favoris")
-        self.assertEqual(str(button["image"]), str(stars[2]))
+        self.assertEqual(button.itemcget(button.icon, "image"), str(stars[2]))
         self.assertIsNone(table.selected)
         self.assertFalse(opened)
-        button.invoke()
+        button.event_generate("<ButtonPress-1>", x=10, y=10)
+        button.event_generate("<ButtonRelease-1>", x=10, y=10)
         self.assertFalse(favorites)
+        button.focus_force()
+        root.update()
+        button.event_generate("<space>")
+        self.assertEqual(favorites, {7})
 
     @unittest.skipUnless(sys.platform == "win32", "Windows app")
     def test_item_star_fits_beside_short_and_wrapped_names(self):
@@ -237,25 +242,31 @@ class ViewportTableTest(unittest.TestCase):
         root = self.create_root(580, 400)
         configure_theme(root)
         app = App.__new__(App)
-        app.title, app.item_metadata, app.recipe_state, app.item_lot = [tk.StringVar(root) for _ in range(4)]
+        app.item_lot = tk.StringVar(root)
         app.currency = app.large_currency = tk.PhotoImage(master=root, width=12, height=12)
         app.build_comparison(root)
         app.comparison.pack(fill="both", expand=True)
         app.item_market.configure(text="12 345 678")
         button = app.favorite_button
-        size = button.stars[0].width() - 8
+        heading = app.heading
+        size = button.stars[0].width()
         for icon, reference in zip(button.stars, favorite_stars(root, size)):
             center = size // 2
-            self.assertEqual(icon.get(center + 4, center + 4), reference.get(center, center))
-            self.assertGreater(sum(icon.get(center + 4, 2)), sum(channels(colors.SURFACE)))
-        title = button.master.winfo_children()[0]
+            self.assertEqual(icon.get(center, center), reference.get(center, center))
+            self.assertTrue(icon.transparency_get(0, 0))
         for name in ("Cape", "Amulette de la grande aventure aux confins du monde des Douze", "Anneau"):
-            app.title.set(name)
+            heading.show(name, "Niveau 56", "3 ingrédients")
             root.update()
-            self.assertEqual(button.winfo_x() - title.winfo_width(), 6)
-            self.assertEqual(button.winfo_width(), button.winfo_reqwidth())
-            self.assertLessEqual(button.winfo_x() + button.winfo_width(), button.master.winfo_width())
-            self.assertLessEqual(abs(button.winfo_y() * 2 + button.winfo_height() - title.winfo_height()), 1)
+            _, top, right, bottom = heading.bbox(heading.title)
+            self.assertEqual(button.winfo_x() - right, 6)
+            self.assertEqual(button.winfo_width(), size)
+            self.assertLessEqual(button.winfo_x() + size, heading.winfo_width())
+            self.assertLessEqual(abs(button.winfo_y() * 2 + size - top - bottom), 1)
+            self.assertLessEqual(heading.bbox(heading.recipe)[3], heading.winfo_height())
+            gradient = heading.gradient
+            self.assertEqual(gradient.get(gradient.width() - 1, 0), tuple(channels(colors.SURFACE)))
+            self.assertGreater(sum(gradient.get(0, gradient.height() - 1)), sum(gradient.get(0, 0)))
+            self.assertEqual(button.coords(button.backdrop), [-button.winfo_x(), -button.winfo_y()])
 
     @unittest.skipUnless(sys.platform == "win32", "Windows app")
     def test_favorite_row_selection_open_and_checkbox_focus(self):
