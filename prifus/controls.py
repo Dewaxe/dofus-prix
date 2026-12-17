@@ -4,7 +4,7 @@ from tkinter import font, ttk
 
 from .assets import blend, corner_coverages, rgba_image, rounded_image
 from .palette import (
-    BORDER, CONTROL, DIM, FOCUS, GOLD, HEADER_EDGE, MUTED, SUNKEN, SURFACE,
+    BORDER, CONTROL, DIM, FOCUS, GOLD, HEADER_EDGE, MUTED, PRIMARY, SUNKEN, SURFACE,
     TABLE_ROW, TEXT, WINE, channels, hsl, scale,
 )
 
@@ -67,12 +67,12 @@ def button_colors(base):
     }
     return {
         state: (scale(color, 1.06), color, scale(color, .88),
-                scale(color, .65 if base == GOLD else 1.4))
+                scale(color, .65 if base == PRIMARY else 1.4))
         for state, color in states.items()
     }
 
 
-PRIMARY_BUTTON_COLORS = button_colors(GOLD)
+PRIMARY_BUTTON_COLORS = button_colors(PRIMARY)
 GRAY_BUTTON_COLORS = button_colors(CONTROL)
 
 
@@ -203,7 +203,7 @@ class GameButton(tk.Canvas):
             self.face = button_face(self, width - 4, height - 5, state, palette, highlight=highlight, inset=inset)
             self.halo = None
             if state == "hover" or focused:
-                light = blend(background, GOLD if self.primary else TEXT,
+                light = blend(background, PRIMARY if self.primary else TEXT,
                               .16 if state == "hover" else .10)
                 self.halo = rounded_image(self, width, height - 1, 5, light)
             self.surface_key = surface_key
@@ -279,7 +279,7 @@ TAB_BACKGROUND = SURFACE
 TAB_TEXT = {"active": GOLD, "inactive": MUTED, "hover": TEXT}
 TAB_UNDERLINES = {
     "active": (GOLD, blend(SURFACE, GOLD, .32)),
-    "inactive": (BORDER, BORDER),
+    "inactive": (TAB_TEXT["inactive"],) * 2,
     "hover": (TEXT, TEXT),
 }
 TAB_GLOWS = {

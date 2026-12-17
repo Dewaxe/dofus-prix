@@ -6,7 +6,7 @@ import zlib
 from functools import cache
 from pathlib import Path
 
-from .palette import BORDER, FOCUS, GOLD, MUTED, SUNKEN, TEXT, channels, hsl, scale
+from .palette import CHECK_FOCUS, DIM, GOLD, MUTED, SUNKEN, TEXT, channels, hsl, scale
 
 
 ASSETS = Path(__file__).with_name("assets")
@@ -23,7 +23,7 @@ def register_fonts():
         add_font(str(path.resolve()), 0x10, None)  # FR_PRIVATE
 
 
-def tinted_icon(root, source, color):
+def tinted_icon(root, source, color, *, interior=None):
     # Recover alpha from two composites so the original antialiasing is preserved.
     width, height = source.width(), source.height()
     layers = []
@@ -37,7 +37,15 @@ def tinted_icon(root, source, color):
     for y in range(height):
         rows.append(0)
         for x in range(width):
-            rows.extend(channels(color))
+            pixel = channels(color)
+            if interior:
+                # Remap only the light fill, including its blend with the dark outline.
+                edge, fill = interior
+                original = source.get(x, y)
+                weight = max(0, min(1, (original[0] - edge) / (fill[0] - edge)))
+                pixel = bytes(max(0, min(255, round(c + weight * (new - old))))
+                              for c, new, old in zip(original, pixel, fill))
+            rows.extend(pixel)
             rows.append(255 - light.get(x, y)[0] + dark.get(x, y)[0])
     return rgba_image(root, width, height, rows)
 
@@ -50,11 +58,16 @@ def load_icons(root):
             "reduire", "agrandir", "restaurer", "fermer", "recherche", "prifus",
         )
     }
-    for name in ("recette", "craft", "parametres", "recherche"):
-        icons[name] = tinted_icon(root, icons[name], MUTED)
+    # Original PNG outline red level and interior RGB.
+    for name, interior in (
+        ("recette", (61, (158, 152, 152))),
+        ("craft", (40, (157, 150, 151))),
+        ("parametres", (44, (188, 188, 188))),
+    ):
+        icons[name] = tinted_icon(root, icons[name], DIM, interior=interior)
+    icons["recherche"] = tinted_icon(root, icons["recherche"], MUTED)
     for name in ("reduire", "agrandir", "restaurer", "fermer"):
         icons[name] = tinted_icon(root, icons[name], TEXT)
-    icons["lecture"] = tinted_icon(root, icons["lecture"], SUNKEN)
     return icons
 
 
@@ -187,5 +200,5 @@ def checkbox_images(master):
         return image
 
     return tuple(render(edge, tick, checked)
-                 for edge, tick in ((BORDER, GOLD), (scale(BORDER, .7), hsl(GOLD, .7, .7)), (FOCUS, GOLD))
+                 for edge, tick in ((DIM, GOLD), (scale(DIM, .7), hsl(GOLD, .7, .7)), (CHECK_FOCUS, GOLD))
                  for checked in (False, True))

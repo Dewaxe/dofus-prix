@@ -6,20 +6,20 @@ from tkinter import font, ttk
 
 from .assets import checkbox_images, register_fonts
 from .palette import (
-    BACKGROUND, BORDER, CONTROL, DIM, FOCUS, GOLD, MUTED, NEGATIVE, POSITIVE,
+    BORDER, CONTROL, DIM, FOCUS, GOLD, MUTED, NEGATIVE, POSITIVE,
     RAISED, ROW_HOVER, SUNKEN, SURFACE, TABLE_ROW, TEXT, WINE, scale,
 )
 
 
 def configure_theme(window):
-    window.configure(background=BACKGROUND)
+    window.configure(background=SURFACE)
     register_fonts()
     family = "Open Sans SemiBold"
     font.nametofont("TkDefaultFont", root=window).configure(family=family, size=10)
     font.nametofont("TkTextFont", root=window).configure(family=family, size=10)
     style = ttk.Style(window)
     style.theme_use("clam")
-    style.configure(".", background=BACKGROUND, foreground=TEXT, font=(family, 10))
+    style.configure(".", background=SURFACE, foreground=TEXT, font=(family, 10))
     style.configure("Surface.TFrame", background=SURFACE)
     style.configure("Inset.TFrame", background=SUNKEN)
     style.configure("Raised.TFrame", background=RAISED)

@@ -20,16 +20,28 @@ class ViewportTableTest(unittest.TestCase):
     def test_theme_colors_and_keyboard_focus(self):
         from prifus.assets import load_icons
         from prifus.controls import PRIMARY_BUTTON_COLORS, TableCheckbutton
-        from prifus.palette import BORDER, FOCUS, GOLD, HEADER_EDGE, MUTED, channels
+        from prifus.palette import DIM, CHECK_FOCUS, GOLD, HEADER_EDGE, MUTED, channels
         from prifus.theme import configure_theme
 
         root = self.create_root(300, 180)
         configure_theme(root)
         icons = load_icons(root)
         self.assertEqual(icons["recherche"].get(5, 5), tuple(channels(MUTED)))
+        from prifus.assets import ASSETS
+        from prifus.controls import TAB_TEXT, TAB_UNDERLINES
+        self.assertEqual(TAB_UNDERLINES["inactive"], (TAB_TEXT["inactive"],) * 2)
+        self.assertEqual(PRIMARY_BUTTON_COLORS["normal"][1], "#b78645")
+        for name in ("lecture", "parametres", "craft", "recette"):
+            original = tk.PhotoImage(master=root, file=ASSETS / "icons" / f"{name}.png")
+            pixels = [(original.get(x, y), icons[name].get(x, y))
+                      for x in range(original.width()) for y in range(original.height())
+                      if not original.transparency_get(x, y)]
+            self.assertTrue(all(a == b for a, b in pixels if name == "lecture" or a[0] <= 40))
+            if name != "lecture":
+                self.assertIn(tuple(channels(DIM)), [b for _, b in pixels])
         self.assertEqual(HEADER_EDGE, "#512c32")
-        self.assertEqual(PRIMARY_BUTTON_COLORS["hover"][1], "#fffcb2")
-        self.assertEqual(PRIMARY_BUTTON_COLORS["pressed"][1], "#ffffcf")
+        self.assertEqual(PRIMARY_BUTTON_COLORS["hover"][1], "#dca153")
+        self.assertEqual(PRIMARY_BUTTON_COLORS["pressed"][1], "#ffbc61")
         start = ttk.Entry(root)
         start.pack()
         boxes = [TableCheckbutton(root) for _ in range(2)]
@@ -44,8 +56,8 @@ class ViewportTableTest(unittest.TestCase):
             root.update()
             self.assertIs(root.focus_get(), box)
             normal, focused = root.checkbox_images[index], root.checkbox_images[index + 4]
-            self.assertEqual(normal.get(0, 9), tuple(channels(BORDER)))
-            self.assertEqual(focused.get(0, 9), tuple(channels(FOCUS)))
+            self.assertEqual(normal.get(0, 9), tuple(channels(DIM)))
+            self.assertEqual(focused.get(0, 9), tuple(channels(CHECK_FOCUS)))
             self.assertEqual(normal.get(4, 9), focused.get(4, 9))
             if index:
                 self.assertEqual(normal.get(4, 9), tuple(channels(GOLD)))

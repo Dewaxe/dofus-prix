@@ -4,7 +4,7 @@ from tkinter import font, ttk
 
 from .controls import rounded_box
 from .model import UNKNOWN, format_amount, relative_date
-from .theme import BORDER, DIM, MUTED, ROW_HOVER, GOLD, SUNKEN, SURFACE, TABLE_ROW, TEXT
+from .palette import BACKGROUND, BORDER, DIM, MUTED, ROW_HOVER, GOLD, SUNKEN, SURFACE, TABLE_ROW, TEXT
 
 
 class ReadingHint:
@@ -222,7 +222,7 @@ class RowPrices(tk.Canvas):
 
 class TableScrollbar(tk.Canvas):
     def __init__(self, parent, move, *, top=0):
-        super().__init__(parent, background=SURFACE, highlightthickness=0, width=13, takefocus=False)
+        super().__init__(parent, background=BACKGROUND, highlightthickness=0, width=13, takefocus=False)
         self.move = move
         self.top = top
         self.first, self.last = 0.0, 1.0
@@ -261,7 +261,7 @@ class TableScrollbar(tk.Canvas):
         if self.last - self.first < 1:
             top, size, _ = self.thumb()
             if size > 6:
-                self.create_rectangle(5, self.top, 11, self.winfo_height() - 3, fill=SURFACE, outline="")
+                self.create_rectangle(5, self.top, 11, self.winfo_height() - 3, fill=BACKGROUND, outline="")
                 self.create_line(8, top + 3, 8, top + size - 3, fill=MUTED, width=5, capstyle="round")
 
 
