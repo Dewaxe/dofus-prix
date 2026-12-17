@@ -22,7 +22,7 @@ from .model import (
     LOTS, UNKNOWN, Prices, Quote, Recipe, ServerHasPrices, Store, clean_name, format_amount, key, relative_date,
     total_quote,
 )
-from .motion import slide
+from .motion import release, slide
 from .scan import combine_readings, reading_parts, scan_frame
 from .palette import colors
 from .theme import configure_theme, dark_caption, dialog_shell, show_dialog
@@ -1275,6 +1275,8 @@ class App:
                               on_dismiss=lambda: self.apply_theme(original))
 
         def preview(name):
+            # The cached background belongs to the previous theme.
+            release(dialog)
             self.apply_theme(name)
             dialog.lift()
             dialog.refresh_colors()

@@ -17,7 +17,8 @@ class ViewportTableTest(unittest.TestCase):
         button.place(x=20, y=700, width=60, height=30)
         dialog = ttk.Frame(root)
         root.update()
-        with patch("prifus.motion.clip_view") as clip:
+        dialog.closing = False
+        with patch("prifus.motion.Overlay.capture", return_value=None), patch("prifus.motion.clip_view") as clip:
             reveal = reveal_from(dialog, button)
             reveal(0)
             self.assertEqual(clip.call_args.args[1], (50, 715, 50, 715))
@@ -28,6 +29,7 @@ class ViewportTableTest(unittest.TestCase):
             reveal(.5)
             self.assertEqual(clip.call_args, middle)
 
+    @unittest.skipUnless(sys.platform == "win32", "Native transition overlay")
     def test_slide_reverses_without_resetting_position(self):
         from prifus.motion import slide
 
@@ -40,17 +42,19 @@ class ViewportTableTest(unittest.TestCase):
         slide(pages, "A", "B")
         root.after(110, root.quit)
         root.mainloop()
-        offset = pages["B"]._visible_fraction
-        self.assertTrue(0 < offset < 1)
+        layer = viewport._overlay
+        offset = layer.offset
+        self.assertTrue(-layer.width < offset < 0)
         slide(pages, "B", "A")
-        self.assertAlmostEqual(pages["B"]._visible_fraction, offset)
+        self.assertEqual(viewport._overlay.offset, offset)
         slide(pages, "A", "C")
+        self.assertIsNone(layer.hwnd)
         root.after(500, root.quit)
         root.mainloop()
         for page in pages.values():
             self.assertTrue(page.winfo_ismapped())
             self.assertEqual(page.winfo_x(), 0)
-            self.assertFalse(hasattr(page, "_visible_fraction"))
+        self.assertIsNone(viewport._overlay)
         self.assertIs(viewport.winfo_children()[-1], pages["C"])
         self.assertEqual(pages["C"].winfo_x(), 0)
         self.assertIsNone(viewport._motion_job)

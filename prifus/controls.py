@@ -2,7 +2,7 @@ import tkinter as tk
 from math import exp
 from tkinter import font, ttk
 
-from .motion import animate, reveal_from
+from .motion import animate, finish_dialog, reveal_from
 from .assets import corner_coverages, rgba_image, rounded_image
 from .palette import colors, blend, channels, scale
 
@@ -502,10 +502,10 @@ class InlineDialog(tk.Frame):
         self.motion(progress)
 
     def open(self, focus, *, motion=None, origin=None):
+        self.closing = False
         if origin is not None:
             motion = reveal_from(self, origin)
         self.motion = motion
-        self.closing = False
         if motion:
             self.render_motion(0)
         self.previous_grab = self.root.grab_current()
@@ -558,7 +558,8 @@ class InlineDialog(tk.Frame):
         if self.motion:
             start = self.progress
             animate(self, lambda t: self.render_motion(start * (1 - t)),
-                    lambda: self.finish_close(callback), duration=max(.04, .21 * start))
+                    lambda: finish_dialog(self, lambda: self.finish_close(callback)),
+                    duration=max(.04, .21 * start))
         else:
             self.finish_close(callback)
 

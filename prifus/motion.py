@@ -1,6 +1,25 @@
 from time import monotonic
 
 from .chrome import clip_view
+from .overlay import Overlay
+
+
+def release(widget):
+    layer = getattr(widget, "_overlay", None)
+    if layer:
+        layer.close()
+        widget._overlay = None
+
+
+def cancel(widget):
+    stop(widget)
+    release(widget)
+
+
+def watch(widget):
+    if not hasattr(widget, "_motion_job"):
+        widget._motion_job = None
+        widget.bind("<Destroy>", lambda event: cancel(widget) if event.widget is widget else None, add="+")
 
 
 def stop(widget):
@@ -12,8 +31,7 @@ def stop(widget):
 
 def animate(widget, draw, done=None, duration=.23):
     """Run one transition per widget, replacing any unfinished motion."""
-    if not hasattr(widget, "_motion_job"):
-        widget.bind("<Destroy>", lambda _: stop(widget), add="+")
+    watch(widget)
     stop(widget)
     elapsed = 0
     previous = None
@@ -27,6 +45,11 @@ def animate(widget, draw, done=None, duration=.23):
             elapsed += min(now - previous, .032)
         previous = now
         t = min(1, elapsed / duration)
+        # An owned popup has screen coordinates. Never leave it behind during
+        # a resize, a drag or minimization of the application window.
+        layer = getattr(widget, "_overlay", None)
+        if layer and not layer.aligned():
+            t = 1
         draw(t * t * (3 - 2 * t))
         if t < 1:
             delay = max(1, round(10 - (monotonic() - now) * 1000))
@@ -39,21 +62,63 @@ def animate(widget, draw, done=None, duration=.23):
 
 def reveal_from(dialog, button):
     root = dialog.master
+    cancel(root)
     x = button.winfo_rootx() - root.winfo_rootx() + button.winfo_width() / 2
     y = button.winfo_rooty() - root.winfo_rooty() + button.winfo_height() / 2
 
+    layer = dialog._overlay = Overlay.capture(root)
+    if layer:
+        clip_view(dialog)
+
     def reveal(progress):
+        nonlocal layer
+        # Reuse the background on close, without repainting a complex table
+        # behind a moving cutout. A move or resize invalidates that snapshot.
+        if layer and (not layer.hwnd or not layer.aligned()):
+            release(dialog)
+            layer = None
         if progress >= 1:
-            clip_view(dialog)
+            if layer:
+                layer.hide()
+            else:
+                clip_view(dialog)
             return
         left = round(x * (1 - progress))
         top = round(y * (1 - progress))
         width = round(root.winfo_width() * progress)
         height = round(root.winfo_height() * progress)
         radius = round(min(width, height) * (1 - progress) / 2)
-        clip_view(dialog, (left, top, left + width, top + height), radius)
+        bounds = left, top, left + width, top + height
+        if layer:
+            layer.mask(bounds, radius, True)
+        else:
+            clip_view(dialog, bounds, radius)
 
     return reveal
+
+
+def finish_dialog(dialog, done):
+    layer = getattr(dialog, "_overlay", None)
+    if not layer or layer.hidden:
+        done()
+        return
+    # Keep the last complete frame until Tk has processed the expose events
+    # caused by removing the dialog, including the header and footer.
+    root = dialog.master
+    watch(root)
+    cancel(root)
+    dialog._overlay = None
+    root._overlay = layer
+
+    def wait_for_paint(attempt=0):
+        # Changed server data may legitimately alter the view. Bound retries.
+        if not layer.aligned() or attempt >= 12 or layer.background_ready():
+            root._motion_job = root.after(32, lambda: cancel(root))
+        else:
+            root._motion_job = root.after(16, wait_for_paint, attempt + 1)
+
+    done()
+    root._motion_job = root.after(16, wait_for_paint)
 
 
 def slide(pages, previous, label):
@@ -67,33 +132,40 @@ def slide(pages, previous, label):
         page.lift()
         return
 
+    cancel(container.winfo_toplevel())
     old = pages[previous]
     order = list(pages)
     backward = order.index(label) < order.index(previous)
-    # Always clip the right-hand page. Reversing uses the exact same edge.
-    front, back = (old, page) if backward else (page, old)
-    start = getattr(front, "_visible_fraction", int(backward))
-    for child in pages.values():
-        if child is not front and hasattr(child, "_visible_fraction"):
-            clip_view(child)
-            del child._visible_fraction
+    layer = getattr(container, "_overlay", None)
+    if layer and page not in layer.pair:
+        release(container)
+        layer = None
+    if not layer:
+        layer = container._overlay = Overlay.capture(container)
+        if not layer:
+            page.lift()
+            return
+        layer.pair = old, page
+        layer.direction = 1 if backward else -1
+        layer.offset = 0
+    # The destination paints once behind the stationary outgoing image.
+    # Reversing restores that image before raising its live controls.
+    layer.pair[1].lift()
+    start = layer.offset
+    end = 0 if page is layer.pair[0] else layer.width * layer.direction
 
     def move(progress):
-        fraction = start + (int(not backward) - start) * progress
-        front._visible_fraction = fraction
-        width = container.winfo_width()
-        clip_view(front, (round(width * (1 - fraction)), 0, width, container.winfo_height()))
+        layer.offset = round(start + (end - start) * progress)
+        left = max(0, layer.offset)
+        right = layer.width + min(0, layer.offset)
+        layer.mask((left, 0, right, layer.height), 0, False)
 
     def finish():
         page.lift()
-        clip_view(front)
-        if hasattr(front, "_visible_fraction"):
-            del front._visible_fraction
+        release(container)
 
-    if not container.winfo_viewable():
+    distance = abs(end - start) / layer.width
+    if distance:
+        animate(container, move, finish, duration=max(.06, .23 * distance))
+    else:
         finish()
-        return
-    move(0)
-    front.lift()
-    back.lower(front)
-    animate(container, move, finish)
