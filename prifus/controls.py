@@ -423,24 +423,38 @@ class SearchBox(tk.Canvas):
 
 
 class InlineDialog(tk.Frame):
-    def __init__(self, root, title, *, on_dismiss=None):
+    def __init__(self, root, title, *, on_dismiss=None, floating=False):
         backdrop = colors.SUNKEN
         super().__init__(root, background=backdrop, borderwidth=0, highlightthickness=0)
         self.root = root
         self.on_dismiss = on_dismiss
         self.panel = ttk.Frame(self, style="Surface.TFrame")
-        self.panel.place(relx=.5, rely=.5, anchor="center")
+        self.floating = floating
+        if floating:
+            self.panel.pack(padx=2, pady=2)
+        else:
+            self.panel.place(relx=.5, rely=.5, anchor="center")
         ttk.Label(self.panel, text=title, style="ModalTitle.TLabel", anchor="center", padding=(12, 8)).pack(fill="x")
         self.body = ttk.Frame(self.panel, style="Surface.TFrame", padding=(14, 12))
         self.body.pack(fill="both")
-        tk.Frame(self.panel, height=1, background=colors.BORDER).pack(fill="x")
+        ttk.Separator(self.panel).pack(fill="x")
         self.actions = ttk.Frame(self.panel, style="Surface.TFrame", padding=(14, 9))
         self.actions.pack(fill="x")
+        self.corners = []
+        self.refresh_colors()
+
+    def refresh_colors(self):
+        backdrop = colors.SUNKEN
+        self.configure(background=backdrop)
+        for corner in self.corners:
+            corner.destroy()
+        self.corners.clear()
         radius = 10
         self.corner_mask = rounded_image(self, 2 * radius, 2 * radius, radius, backdrop, cutout=True)
         for y, color, vertical in ((0, colors.WINE, "n"), (1, colors.SURFACE, "s")):
             for x, horizontal in ((0, "w"), (1, "e")):
                 corner = tk.Canvas(self.panel, width=radius, height=radius, highlightthickness=0, background=color)
+                self.corners.append(corner)
                 corner.create_image(-x * radius, -y * radius, anchor="nw", image=self.corner_mask)
                 corner.place(relx=x, rely=y, anchor=vertical + horizontal)
 
@@ -458,7 +472,10 @@ class InlineDialog(tk.Frame):
         for sequence, callback in self.bindings.items():
             self.bindings[sequence] = self.bind_class(self.tag, sequence, callback)
         self.add_bindtag(self, self.tag)
-        self.place(x=0, y=0, relwidth=1, relheight=1)
+        if self.floating:
+            self.place(relx=.5, rely=.5, anchor="center")
+        else:
+            self.place(x=0, y=0, relwidth=1, relheight=1)
         self.lift()
         self.update_idletasks()
         self.grab_set()

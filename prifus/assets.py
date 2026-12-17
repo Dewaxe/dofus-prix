@@ -196,3 +196,51 @@ def checkbox_images(master):
     return tuple(render(edge, tick, checked)
                  for edge, tick in ((colors.DIM, colors.GOLD), (scale(colors.DIM, .7), hsl(colors.GOLD, .7, .7)), (colors.CHECK_FOCUS, colors.GOLD))
                  for checked in (False, True))
+
+
+@cache
+def swatch_coverage():
+    """Count 6×6 subpixels per region once for all theme circles."""
+    result = []
+    for y in range(42):
+        for x in range(42):
+            counts = [0] * 6  # header, dark, base, accent, outline, selection ring
+            for j in range(6):
+                dy = y - 21 + (j + .5) / 6
+                for i in range(6):
+                    dx = x - 21 + (i + .5) / 6
+                    radius = (dx * dx + dy * dy) ** .5
+                    if 19 <= radius < 21:
+                        counts[5] += 1
+                    elif radius < 7.5:
+                        counts[3] += 1
+                    elif radius < 17.5:
+                        diagonal = .8660254 * dx + .5 * abs(dy)
+                        if radius < 8.5 or radius >= 16.5 or abs(diagonal) < .5 or (dx > 0 and abs(dy) < .5):
+                            counts[4] += 1
+                        elif diagonal < 0:
+                            counts[1] += 1
+                        else:
+                            counts[0 if dy < 0 else 2] += 1
+            result.append(tuple(counts))
+    return result
+
+
+@cache
+def swatch_pixels(palette, selected):
+    fills = [channels(color) for color in palette[:4]]
+    fills.extend((bytes(3), fills[3]))
+    rows = bytearray()
+    for index, counts in enumerate(swatch_coverage()):
+        if index % 42 == 0:
+            rows.append(0)
+        if not selected:
+            counts = counts[:5]
+        total = sum(counts)
+        if not total:
+            rows.extend(bytes(4))
+            continue
+        for channel in range(3):
+            rows.append(round(sum(n * rgb[channel] for n, rgb in zip(counts, fills)) / total))
+        rows.append(round(total * 255 / 36))
+    return bytes(rows)

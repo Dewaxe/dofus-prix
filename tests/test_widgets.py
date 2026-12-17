@@ -49,9 +49,15 @@ class ViewportTableTest(unittest.TestCase):
                 circle.event_generate("<Enter>")
                 root.update()
                 self.assertEqual(circle.hint.popup.winfo_children()[0]["text"], name)
+                saved = store.theme_name()
                 circle.event_generate("<Button-1>")
                 root.update()
                 self.assertEqual(picker.value, name)
+                self.assertEqual(colors.name, name)
+                self.assertEqual(store.theme_name(), saved)
+                self.assertEqual(app.header["background"], THEMES[name][0])
+                self.assertEqual(colors.PRIMARY_BUTTON_COLORS["normal"][1], THEMES[name][4])
+                self.assertEqual(root.grab_current(), dialog)
                 next(w for w in dialog.actions.winfo_children() if w.text == "VALIDER").command()
                 app.query.set(name)
                 root.update()
@@ -65,17 +71,49 @@ class ViewportTableTest(unittest.TestCase):
             root.update()
             dialog = next(w for w in root.winfo_children() if isinstance(w, InlineDialog))
             picker = next(w for w in dialog.body.winfo_children() if isinstance(w, ThemePicker))
+            field = next(w for group in dialog.body.winfo_children() for w in group.winfo_children()
+                         if type(w) is ttk.Entry)
+            field.insert(0, "Imagiro")
             circle = picker.swatches["Wabbit"]
             circle.focus_force()
             root.update()
             circle.event_generate("<Right>")
             root.update()
             self.assertEqual(picker.value, "Standard")
+            self.assertEqual(colors.name, "Standard")
+            picker.choose("Bonta")
+            root.update()
+            self.assertEqual(colors.name, "Bonta")
+            self.assertEqual(field.get(), "Imagiro")
             next(w for w in dialog.actions.winfo_children() if w.text == "ANNULER").invoke()
             root.update()
             self.assertEqual(colors.name, "Wabbit")
             self.assertEqual(store.theme_name(), "Wabbit")
+            app.settings()
+            root.update()
+            dialog = next(w for w in root.winfo_children() if isinstance(w, InlineDialog))
+            picker = next(w for w in dialog.body.winfo_children() if isinstance(w, ThemePicker))
+            picker.choose("Pandala")
+            root.update()
+            picker.swatches["Pandala"].event_generate("<Escape>")
+            root.update()
+            self.assertFalse(dialog.winfo_exists())
+            self.assertEqual(colors.name, "Wabbit")
+            self.assertEqual(store.theme_name(), "Wabbit")
             self.assertFalse(errors, errors)
+
+    def test_swatch_edges_have_partial_coverage(self):
+        from prifus.assets import swatch_pixels
+        from prifus.palette import THEMES, channels
+
+        palette = THEMES["Brakmar"]
+        for selected in (False, True):
+            rows = swatch_pixels(palette, selected)
+            alpha = [rows[y * 169 + 4 + 4 * x] for y in range(42) for x in range(42)]
+            self.assertGreater(len(set(alpha)), 12)
+            self.assertEqual(alpha, alpha[::-1])
+            self.assertEqual(rows[21 * 169 + 85:21 * 169 + 88], channels(palette[3]))
+            self.assertEqual(alpha[21], 255 if selected else 0)
 
     def test_theme_colors_and_keyboard_focus(self):
         from prifus.assets import load_icons
@@ -90,7 +128,7 @@ class ViewportTableTest(unittest.TestCase):
         from prifus.assets import ASSETS
 
         self.assertEqual(colors.TAB_UNDERLINES["inactive"], (colors.TAB_TEXT["inactive"],) * 2)
-        self.assertEqual(colors.PRIMARY_BUTTON_COLORS["normal"][1], "#b78645")
+        self.assertEqual(colors.PRIMARY_BUTTON_COLORS["normal"][1], "#a37641")
         for name in ("lecture", "parametres", "craft", "recette"):
             original = tk.PhotoImage(master=root, file=ASSETS / "icons" / f"{name}.png")
             pixels = [(original.get(x, y), icons[name].get(x, y))
@@ -100,8 +138,8 @@ class ViewportTableTest(unittest.TestCase):
             if name != "lecture":
                 self.assertIn(tuple(channels(colors.DIM)), [b for _, b in pixels])
         self.assertEqual(colors.HEADER_EDGE, "#512c32")
-        self.assertEqual(colors.PRIMARY_BUTTON_COLORS["hover"][1], "#dca153")
-        self.assertEqual(colors.PRIMARY_BUTTON_COLORS["pressed"][1], "#ffbc61")
+        self.assertEqual(colors.PRIMARY_BUTTON_COLORS["hover"][1], "#c48e4e")
+        self.assertEqual(colors.PRIMARY_BUTTON_COLORS["pressed"][1], "#e4a55b")
         start = ttk.Entry(root)
         start.pack()
         boxes = [TableCheckbutton(root) for _ in range(2)]

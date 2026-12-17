@@ -2,6 +2,7 @@ import tkinter as tk
 from dataclasses import dataclass
 from tkinter import font, ttk
 
+from .assets import rgba_image, swatch_pixels
 from .controls import rounded_box
 from .model import UNKNOWN, format_amount, relative_date
 from .palette import THEMES, colors
@@ -41,19 +42,19 @@ class ReadingHint:
 
 class ThemePicker(ttk.Frame):
     """One keyboard stop, with arrows to browse the swatches."""
-    def __init__(self, parent):
+    def __init__(self, parent, preview):
         super().__init__(parent, style="Surface.TFrame")
+        self.preview = preview
         self.names = list(THEMES)
         self.value = colors.name
         self.swatches = {}
-        for name, (header, dark, base, accent) in THEMES.items():
+        for name, palette in THEMES.items():
             circle = tk.Canvas(self, width=44, height=48, background=colors.SURFACE,
                                highlightthickness=0, cursor="hand2", takefocus=False)
             circle.pack(side="left", expand=True)
-            for start, fill in ((0, header), (120, dark), (240, base)):
-                circle.create_arc(5, 7, 39, 41, start=start, extent=120, fill=fill, outline="black")
-            circle.create_oval(14, 16, 30, 32, fill=accent, outline="black")
-            circle.create_oval(2, 4, 42, 44, width=2, outline="", tags="ring")
+            circle.images = [rgba_image(circle, 42, 42, swatch_pixels(palette, active))
+                             for active in (False, True)]
+            circle.create_image(22, 24, image=circle.images[0], tags="swatch")
             circle.hint = ReadingHint(circle, show_date=False)
             circle.hint.text = name
             circle.bind("<Button-1>", lambda _, n=name: self.choose(n))
@@ -65,10 +66,12 @@ class ThemePicker(ttk.Frame):
         self.choose(self.value, focus=False)
 
     def choose(self, name, focus=True):
-        self.value = name
+        if name != self.value:
+            self.preview(name)
+            self.value = name
         for label, circle in self.swatches.items():
-            circle.configure(takefocus=label == name)
-            circle.itemconfigure("ring", outline=THEMES[name][3] if label == name else "")
+            circle.configure(takefocus=label == name, background=colors.SURFACE)
+            circle.itemconfigure("swatch", image=circle.images[label == name])
         if focus:
             self.swatches[name].focus_set()
 

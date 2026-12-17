@@ -2,19 +2,19 @@
 import colorsys
 
 DEFAULT_THEME = "Brakmar"
-# Bandeau, creux, fond de référence, accent.
+# Bandeau, creux, fond de référence, accent, bouton principal.
 THEMES = {
-    "Standard":      ("#6B6B94", "#262931", "#393C58", "#EFFF4F"),
-    "Bonta":         ("#60759C", "#262931", "#3C3E44", "#FFD294"),
-    "Brakmar":       ("#943C4A", "#1E1D1E", "#292829", "#FFD294"),
-    "Tribute":       ("#707170", "#262931", "#393C34", "#C8EE6E"),
-    "Gold and Steel": ("#947658", "#262931", "#343334", "#FFD294"),
-    "Belladone":     ("#816B89", "#262931", "#393342", "#DEEE6E"),
-    "Unicorn":       ("#8F5A86", "#262931", "#393434", "#FFACEC"),
-    "Emerald Mine":  ("#588284", "#262931", "#262D39", "#97F8D6"),
-    "Sufokia":       ("#4D8A86", "#262931", "#3C3E44", "#FFF294"),
-    "Pandala":       ("#819B58", "#262931", "#343334", "#FFF294"),
-    "Wabbit":        ("#E17D47", "#262931", "#3C3834", "#C8EE6E"),
+    "Standard":      ("#6B6B94", "#262931", "#393C58", "#EFFF4F", "#88a301"),
+    "Bonta":         ("#60759C", "#262931", "#3C3E44", "#FFD294", "#a77a46"),
+    "Brakmar":       ("#943C4A", "#1E1D1E", "#292829", "#FFD294", "#a37641"),
+    "Tribute":       ("#707170", "#262931", "#393C34", "#C8EE6E", "#7da427"),
+    "Gold and Steel": ("#947658", "#262931", "#343334", "#FFD294", "#9e6d3c"),
+    "Belladone":     ("#816B89", "#262931", "#393342", "#DEEE6E", "#92a22a"),
+    "Unicorn":       ("#8F5A86", "#262931", "#393434", "#FFACEC", "#ad5da7"),
+    "Emerald Mine":  ("#588284", "#262931", "#262D39", "#97F8D6", "#2a9279"),
+    "Sufokia":       ("#4D8A86", "#262931", "#3C3E44", "#FFF294", "#ad8e3d"),
+    "Pandala":       ("#819B58", "#262931", "#343334", "#FFF294", "#7aa127"),
+    "Wabbit":        ("#E17D47", "#262931", "#3C3834", "#C8EE6E", "#7ca327"),
 }
 
 
@@ -56,17 +56,12 @@ class Palette:
 
     def use(self, name):
         self.name = name if name in THEMES else DEFAULT_THEME
-        self.WINE, self.SUNKEN, self.BACKGROUND, self.GOLD = THEMES[self.name]
+        self.WINE, self.SUNKEN, self.BACKGROUND, self.GOLD, self.PRIMARY = THEMES[self.name]
         self.TEXT = "#FFFFFF"
         self.POSITIVE = "#a9d57d"
         self.NEGATIVE = "#f48e85"
 
         self.SURFACE = scale(self.BACKGROUND, .9)
-        # Per-channel ratios from Brâkmar's accent to its primary button (#B78645).
-        self.PRIMARY = "#" + bytes(round(c * ratio) for c, ratio in zip(
-            channels(self.GOLD), (183 / 255, 134 / 210, 69 / 148)
-        )).hex()
-
         self.DIM = self.MUTED = scale(self.BACKGROUND, 4)
         self.BORDER = self.CONTROL = hsl(self.BACKGROUND, 1.25, 1.75)
         self.RAISED = self.TABLE_ROW = hsl(self.BACKGROUND, 1.5, 1.25)

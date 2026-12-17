@@ -1099,12 +1099,26 @@ class App:
         dialog.open(close)
 
     def settings(self):
-        dialog = InlineDialog(self.root, "Paramètres")
+        original = colors.name
+        dialog = InlineDialog(self.root, "Paramètres", floating=True,
+                              on_dismiss=lambda: self.apply_theme(original))
+
+        def preview(name):
+            self.apply_theme(name)
+            dialog.lift()
+            dialog.refresh_colors()
+            for group in (server_controls, add_controls, actions):
+                for button in group.winfo_children():
+                    if isinstance(button, GameButton):
+                        button.configure(background=colors.SURFACE)
+                        button.surface_key = None
+                        button.draw()
+
         content, actions = dialog.body, dialog.actions
         ttk.Label(content, text="Choix du thème", style="Section.TLabel").pack(anchor="w")
-        picker = ThemePicker(content)
+        picker = ThemePicker(content, preview)
         picker.pack(fill="x", pady=(3, 6))
-        tk.Frame(content, height=1, background=colors.BORDER).pack(fill="x", pady=(0, 10))
+        ttk.Separator(content).pack(fill="x", pady=(0, 10))
         servers = {key(name): name for name in self.store.servers()}
         added = {}
         selected = tk.StringVar(dialog, self.server.get())
@@ -1121,13 +1135,13 @@ class App:
         ttk.Label(content, textvariable=last_reading, style="Small.TLabel").pack(anchor="w", pady=(0, 10))
 
         ttk.Label(content, text="Ajouter un serveur", style="Section.TLabel").pack(anchor="w")
-        group = ttk.Frame(content, style="Surface.TFrame")
-        group.pack(fill="x", pady=(5, 3))
-        field = ttk.Entry(group, textvariable=new_name)
+        add_controls = ttk.Frame(content, style="Surface.TFrame")
+        add_controls.pack(fill="x", pady=(5, 3))
+        field = ttk.Entry(add_controls, textvariable=new_name)
         field.pack(side="left", fill="x", expand=True)
         ttk.Label(content, textvariable=feedback, style="SurfaceMuted.TLabel", wraplength=355).pack(anchor="w")
 
-        tk.Frame(content, height=1, background=colors.BORDER).pack(fill="x", pady=(13, 10))
+        ttk.Separator(content).pack(fill="x", pady=(13, 10))
         ttk.Label(content, text="Catalogue", style="Section.TLabel").pack(anchor="w")
         ttk.Label(content, textvariable=self.catalog_status, style="Small.TLabel").pack(anchor="w", pady=(2, 0))
         GameButton(actions, "Aide", self.show_help).pack(side="left")
@@ -1150,11 +1164,9 @@ class App:
             except (ValueError, sqlite3.Error) as error:
                 feedback.set(str(error))
                 return
-            theme = picker.value
             if self.server.get() != self.store.active_server():
                 self.server.set(self.store.active_server())
             dialog.close()
-            self.apply_theme(theme)
 
         def delete(name, *, confirmed=False):
             if not name:
@@ -1185,10 +1197,10 @@ class App:
         remove.pack(side="right", padx=(6, 0))
         selected.trace_add("write", update_selection)
         update_selection()
-        GameButton(group, "Ajouter", add).pack(side="right", padx=(6, 0))
+        GameButton(add_controls, "Ajouter", add).pack(side="right", padx=(6, 0))
         field.bind("<Return>", lambda _: add())
         GameButton(actions, "Valider", save, primary=True).pack(side="right")
-        GameButton(actions, "Annuler", dialog.close).pack(side="right", padx=(0, 7))
+        GameButton(actions, "Annuler", dialog.dismiss).pack(side="right", padx=(0, 7))
         dialog.open(selector if servers else field)
 
     def confirm_server_deletion(self, name, on_delete):
