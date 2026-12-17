@@ -261,9 +261,12 @@ class RowPrices(tk.Canvas):
             self.hint.show(event)
 
 
+TABLE_ROW_RADIUS = 6
+
+
 class TableScrollbar(tk.Canvas):
     def __init__(self, parent, move, *, top=0):
-        super().__init__(parent, background=colors.BACKGROUND, highlightthickness=0, width=13, takefocus=False)
+        super().__init__(parent, background=colors.SURFACE, highlightthickness=0, width=13, takefocus=False)
         self.move = move
         self.top = top
         self.first, self.last = 0.0, 1.0
@@ -308,19 +311,19 @@ class TableScrollbar(tk.Canvas):
 
 class ScrollTable(ttk.Frame):
     def __init__(self, parent, headings, *, stretch=1):
-        super().__init__(parent, style="Inset.TFrame")
+        super().__init__(parent, style="Surface.TFrame")
         self.headings = headings
         body_font = font.nametofont("TkDefaultFont", root=parent)
         self.text_font = font.Font(root=parent, family="Montserrat Medium", size=-14)
         self.header_height = body_font.metrics("linespace") + 16
-        self.canvas = tk.Canvas(self, background=colors.SUNKEN, highlightthickness=0, height=48, yscrollincrement=1)
+        self.canvas = tk.Canvas(self, background=colors.SURFACE, highlightthickness=0, height=48, yscrollincrement=1)
         self.track = TableScrollbar(self, self.canvas.yview_moveto, top=self.header_height)
         self.canvas.configure(yscrollcommand=self.track.set)
         self.track.pack(side="right", fill="y")
-        self.header = tk.Canvas(self, background=colors.SUNKEN, highlightthickness=0, height=self.header_height)
+        self.header = tk.Canvas(self, background=colors.SURFACE, highlightthickness=0, height=self.header_height)
         self.header.pack(fill="x")
         self.canvas.pack(side="left", fill="both", expand=True)
-        self.body = ttk.Frame(self.canvas, style="Inset.TFrame")
+        self.body = ttk.Frame(self.canvas, style="Surface.TFrame")
         self.content = self.canvas.create_window(0, 0, window=self.body, anchor="nw")
         self.canvas.bind("<Configure>", self.resize)
         self.body.bind("<Configure>", self.layout)
@@ -374,7 +377,7 @@ class ScrollTable(ttk.Frame):
 
     def add(self, widget, row, column, sticky="w"):
         if row not in self.backdrops:
-            backdrop = tk.Canvas(self.body, background=colors.SUNKEN, highlightthickness=0, width=1, height=1)
+            backdrop = tk.Canvas(self.body, background=colors.SURFACE, highlightthickness=0, width=1, height=1)
             backdrop.grid(row=row, column=0, columnspan=len(self.headings), sticky="nsew", padx=(1, 2), pady=(1, 7))
             backdrop.tk.call("lower", backdrop._w)
             backdrop.bind("<Configure>", self.draw_backdrop)
@@ -393,7 +396,7 @@ class ScrollTable(ttk.Frame):
             return
         event.widget.drawn_size = size
         event.widget.delete("all")
-        rounded_box(event.widget, 1, 1, event.width - 1, event.height - 1,
+        rounded_box(event.widget, 1, 1, event.width - 1, event.height - 1, radius=TABLE_ROW_RADIUS,
                     fill=getattr(event.widget, "row_color", colors.TABLE_ROW),
                     outline=getattr(event.widget, "row_outline", ""))
         self.queue_headings()
@@ -492,8 +495,8 @@ class ViewportTable(ScrollTable):
         return self.add(cell, row, column, "e")
 
     def add_slot(self):
-        self.body = ttk.Frame(self.canvas, style="Inset.TFrame")
-        backdrop = tk.Canvas(self.body, background=colors.SUNKEN, highlightthickness=0, width=1, height=1)
+        self.body = ttk.Frame(self.canvas, style="Surface.TFrame")
+        backdrop = tk.Canvas(self.body, background=colors.SURFACE, highlightthickness=0, width=1, height=1)
         self.backdrop = backdrop
         backdrop.place(x=1, y=1, relwidth=1, width=-3, relheight=1, height=-8)
         backdrop.bind("<Configure>", self.draw_backdrop)
@@ -624,7 +627,7 @@ class RowList(ttk.Frame):
     """Draw the visible rows only, including when the catalogue has thousands of objects."""
 
     def __init__(self, parent, columns, render, symbol, *, name_heading="Nom", open_item=None, select_item=None, stars=None, toggle=None):
-        super().__init__(parent, style="Inset.TFrame")
+        super().__init__(parent, style="Surface.TFrame")
         self.render = render
         self.symbol = symbol
         self.name_heading = name_heading
@@ -642,7 +645,7 @@ class RowList(ttk.Frame):
         self.price_regions = []
         self.offset = 0
         self.pending = False
-        self.canvas = tk.Canvas(self, background=colors.SUNKEN, highlightthickness=0, takefocus=True)
+        self.canvas = tk.Canvas(self, background=colors.SURFACE, highlightthickness=0, takefocus=True)
         family = font.nametofont("TkDefaultFont", root=parent).actual("family")
         self.body_font = font.Font(root=parent, family=family, size=10)
         self.price_font = font.Font(root=parent, family=family, size=10)
@@ -804,7 +807,8 @@ class RowList(ttk.Frame):
             center = y + (self.row_height - 7) // 2
             active = key == self.selected
             fill = colors.ROW_HOVER if key == self.hover else colors.TABLE_ROW
-            rounded_box(canvas, 1, y + 1, width - 2, y + self.row_height - 7, fill=fill, outline=colors.GOLD if active else "")
+            rounded_box(canvas, 1, y + 1, width - 2, y + self.row_height - 7,
+                        radius=TABLE_ROW_RADIUS, fill=fill, outline=colors.GOLD if active else "")
             if row.icon:
                 canvas.create_image(24, center, image=row.icon)
             fore = colors.TEXT
@@ -830,7 +834,7 @@ class RowList(ttk.Frame):
                     canvas.create_text(edge, center, text=value, anchor="e", fill=colors.MUTED, font=self.small_font)
             y += self.row_height
 
-        canvas.create_rectangle(0, 0, width, self.header_height, fill=colors.SUNKEN, outline="")
+        canvas.create_rectangle(0, 0, width, self.header_height, fill=colors.SURFACE, outline="")
         canvas.create_text(47, self.header_height // 2, text=self.name_heading, anchor="w",
                            fill=colors.MUTED, font=self.heading_font)
         for (label, _), edge in zip(self.columns, reversed(edges[:-1])):

@@ -62,6 +62,10 @@ class ViewportTableTest(unittest.TestCase):
                 self.assertEqual(colors.name, name)
                 self.assertEqual(store.theme_name(), saved)
                 self.assertEqual(app.header["background"], THEMES[name][0])
+                for table in (app.catalog_list, app.favorite_list, app.favorite_recipe_list, app.table):
+                    self.assertEqual(table.canvas["background"], colors.SURFACE)
+                    if table is not app.catalog_list:
+                        self.assertEqual(table.header["background"], colors.SURFACE)
                 self.assertEqual(colors.PRIMARY_BUTTON_COLORS["normal"][1], THEMES[name][4])
                 self.assertEqual(root.grab_current(), dialog)
                 self.assertEqual(dialog["background"], colors.SUNKEN)
@@ -262,6 +266,8 @@ class ViewportTableTest(unittest.TestCase):
                         for key, (name, skip) in app.favorites.items()])
         root.update()
         first, second = [slot.controls for slot in table.slots[:2]]
+        self.assertEqual(first.backdrop["background"], colors.SURFACE)
+        self.assertEqual(first.backdrop.type("all"), "polygon")
         first.icon.event_generate("<Button-1>")
         root.update()
         self.assertEqual(app.favorite_selection, ("A", 1))
