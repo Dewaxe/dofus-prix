@@ -706,6 +706,7 @@ class App:
             window.withdraw()
             window.overrideredirect(True)
             window.transient(owner)
+            window.attributes("-topmost", self.root.attributes("-topmost"))
         shade.attributes("-alpha", .55)
         dialog = InlineDialog(host, "Détail du prix", on_dismiss=shade.destroy)
         dialog.body.configure(padding=0)
@@ -739,6 +740,8 @@ class App:
         shade.deiconify()
         host.deiconify()
         dialog.open(close)
+        host.lift()
+        host.after_idle(host.lift)
 
     def select_favorite_ingredient(self, part):
         self.favorite_selected_part = None if self.favorite_selected_part == part else part

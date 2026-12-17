@@ -49,6 +49,16 @@ class ViewportTableTest(unittest.TestCase):
                 root.update()
             self.assertEqual(app.selected_part, ("Bois", None))
             self.assertIsInstance(root.grab_current(), InlineDialog)
+            def check_panel():
+                panel = root.grab_current().panel
+                host = panel.winfo_toplevel()
+                self.assertTrue(app.lot_frame.winfo_viewable())
+                self.assertGreater(panel.winfo_width(), 300)
+                self.assertTrue(host.tk.call("wm", "stackorder", host.master, "isabove", root))
+                for window in (root, host.master):
+                    self.assertTrue(host.tk.call("wm", "stackorder", host, "isabove", window))
+
+            check_panel()
             root.grab_current().event_generate("<Button-1>", x=-10, y=15)
             root.update()
             self.assertIsNone(root.grab_current())
@@ -63,12 +73,15 @@ class ViewportTableTest(unittest.TestCase):
             app.show_favorite_tab("Ingrédients")
             root.update()
             self.assertEqual(app.favorite_recipe_remaining.displayed_amount[0], 21)
+            app.pin_button.command()
+            root.update()
             cell = app.favorite_recipe_list.slots[0].controls.price
             for _ in range(2):
                 cell.event_generate("<ButtonPress-1>")
                 cell.event_generate("<ButtonRelease-1>")
                 root.update()
             self.assertIsInstance(root.grab_current(), InlineDialog)
+            check_panel()
             root.grab_current().dismiss()
 
     def test_settings_apply_all_themes_without_a_server(self):
