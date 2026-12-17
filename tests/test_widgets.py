@@ -17,20 +17,80 @@ class ViewportTableTest(unittest.TestCase):
         root.geometry(f"{width}x{height}+10000+10000")
         return root
 
+    def test_settings_apply_all_themes_without_a_server(self):
+        from pathlib import Path
+        from unittest.mock import patch
+        from prifus.app import App, Store
+        from prifus.controls import InlineDialog
+        from prifus.palette import colors, THEMES, channels
+        from prifus.widgets import ThemePicker
+
+        root = self.create_root(620, 640)
+        store = Store(Path(":memory:"))
+        self.addCleanup(store.close)
+        self.addCleanup(colors.use, colors.name)
+        errors = []
+        root.report_callback_exception = lambda _, error, tb: errors.append(error)
+        with patch.object(App, "run_job"), patch.object(App, "configure_window_header"), patch("prifus.app.Thread"):
+            with patch.object(App, "apply_icons"), patch.object(App, "refresh_relative_dates"):
+                app = App(root, store, Path("."))
+            root.geometry("620x640+10000+10000")
+            root.update()
+            app.show_page("Catalogue")
+            for name in THEMES:
+                app.settings()
+                root.update()
+                dialog = next(w for w in root.winfo_children() if isinstance(w, InlineDialog))
+                self.assertLessEqual(dialog.panel.winfo_reqheight(), 640)
+                self.assertLessEqual(dialog.panel.winfo_reqwidth(), 620)
+                picker = next(w for w in dialog.body.winfo_children() if isinstance(w, ThemePicker))
+                self.assertEqual(len(picker.swatches), 11)
+                circle = picker.swatches[name]
+                circle.event_generate("<Enter>")
+                root.update()
+                self.assertEqual(circle.hint.popup.winfo_children()[0]["text"], name)
+                circle.event_generate("<Button-1>")
+                root.update()
+                self.assertEqual(picker.value, name)
+                next(w for w in dialog.actions.winfo_children() if w.text == "VALIDER").command()
+                app.query.set(name)
+                root.update()
+                self.assertEqual(store.theme_name(), name)
+                self.assertEqual(app.active_tab, "Catalogue")
+                self.assertEqual(app.header["background"], THEMES[name][0])
+                self.assertEqual(root.checkbox_images[1].get(4, 9), tuple(channels(THEMES[name][3])))
+                self.assertFalse(errors, errors)
+
+            app.settings()
+            root.update()
+            dialog = next(w for w in root.winfo_children() if isinstance(w, InlineDialog))
+            picker = next(w for w in dialog.body.winfo_children() if isinstance(w, ThemePicker))
+            circle = picker.swatches["Wabbit"]
+            circle.focus_force()
+            root.update()
+            circle.event_generate("<Right>")
+            root.update()
+            self.assertEqual(picker.value, "Standard")
+            next(w for w in dialog.actions.winfo_children() if w.text == "ANNULER").invoke()
+            root.update()
+            self.assertEqual(colors.name, "Wabbit")
+            self.assertEqual(store.theme_name(), "Wabbit")
+            self.assertFalse(errors, errors)
+
     def test_theme_colors_and_keyboard_focus(self):
         from prifus.assets import load_icons
-        from prifus.controls import PRIMARY_BUTTON_COLORS, TableCheckbutton
-        from prifus.palette import DIM, CHECK_FOCUS, GOLD, HEADER_EDGE, MUTED, channels
+        from prifus.controls import TableCheckbutton
+        from prifus.palette import colors, channels
         from prifus.theme import configure_theme
 
         root = self.create_root(300, 180)
         configure_theme(root)
         icons = load_icons(root)
-        self.assertEqual(icons["recherche"].get(5, 5), tuple(channels(MUTED)))
+        self.assertEqual(icons["recherche"].get(5, 5), tuple(channels(colors.MUTED)))
         from prifus.assets import ASSETS
-        from prifus.controls import TAB_TEXT, TAB_UNDERLINES
-        self.assertEqual(TAB_UNDERLINES["inactive"], (TAB_TEXT["inactive"],) * 2)
-        self.assertEqual(PRIMARY_BUTTON_COLORS["normal"][1], "#b78645")
+
+        self.assertEqual(colors.TAB_UNDERLINES["inactive"], (colors.TAB_TEXT["inactive"],) * 2)
+        self.assertEqual(colors.PRIMARY_BUTTON_COLORS["normal"][1], "#b78645")
         for name in ("lecture", "parametres", "craft", "recette"):
             original = tk.PhotoImage(master=root, file=ASSETS / "icons" / f"{name}.png")
             pixels = [(original.get(x, y), icons[name].get(x, y))
@@ -38,10 +98,10 @@ class ViewportTableTest(unittest.TestCase):
                       if not original.transparency_get(x, y)]
             self.assertTrue(all(a == b for a, b in pixels if name == "lecture" or a[0] <= 40))
             if name != "lecture":
-                self.assertIn(tuple(channels(DIM)), [b for _, b in pixels])
-        self.assertEqual(HEADER_EDGE, "#512c32")
-        self.assertEqual(PRIMARY_BUTTON_COLORS["hover"][1], "#dca153")
-        self.assertEqual(PRIMARY_BUTTON_COLORS["pressed"][1], "#ffbc61")
+                self.assertIn(tuple(channels(colors.DIM)), [b for _, b in pixels])
+        self.assertEqual(colors.HEADER_EDGE, "#512c32")
+        self.assertEqual(colors.PRIMARY_BUTTON_COLORS["hover"][1], "#dca153")
+        self.assertEqual(colors.PRIMARY_BUTTON_COLORS["pressed"][1], "#ffbc61")
         start = ttk.Entry(root)
         start.pack()
         boxes = [TableCheckbutton(root) for _ in range(2)]
@@ -56,11 +116,11 @@ class ViewportTableTest(unittest.TestCase):
             root.update()
             self.assertIs(root.focus_get(), box)
             normal, focused = root.checkbox_images[index], root.checkbox_images[index + 4]
-            self.assertEqual(normal.get(0, 9), tuple(channels(DIM)))
-            self.assertEqual(focused.get(0, 9), tuple(channels(CHECK_FOCUS)))
+            self.assertEqual(normal.get(0, 9), tuple(channels(colors.DIM)))
+            self.assertEqual(focused.get(0, 9), tuple(channels(colors.CHECK_FOCUS)))
             self.assertEqual(normal.get(4, 9), focused.get(4, 9))
             if index:
-                self.assertEqual(normal.get(4, 9), tuple(channels(GOLD)))
+                self.assertEqual(normal.get(4, 9), tuple(channels(colors.GOLD)))
             box.event_generate("<ButtonPress-1>")
             box.event_generate("<ButtonRelease-1>")
             root.update()
@@ -130,7 +190,8 @@ class ViewportTableTest(unittest.TestCase):
     def test_favorite_row_selection_open_and_checkbox_focus(self):
         from prifus.app import App
         from prifus.model import Quote
-        from prifus.theme import configure_theme, GOLD, TABLE_ROW, ROW_HOVER
+        from prifus.theme import configure_theme
+        from prifus.palette import colors
 
         root = self.create_root(620, 280)
         configure_theme(root)
@@ -151,11 +212,11 @@ class ViewportTableTest(unittest.TestCase):
         first.icon.event_generate("<Button-1>")
         root.update()
         self.assertEqual(app.favorite_selection, ("A", 1))
-        self.assertEqual(first.price["background"], ROW_HOVER if first.hovered else TABLE_ROW)
-        self.assertEqual(first.backdrop.itemcget("all", "outline"), GOLD)
+        self.assertEqual(first.price["background"], colors.ROW_HOVER if first.hovered else colors.TABLE_ROW)
+        self.assertEqual(first.backdrop.itemcget("all", "outline"), colors.GOLD)
         root.geometry("660x280")
         root.update()
-        self.assertEqual(first.backdrop.itemcget("all", "outline"), GOLD)
+        self.assertEqual(first.backdrop.itemcget("all", "outline"), colors.GOLD)
         first.icon.event_generate("<Button-1>")
         self.assertEqual(opened, [1])
         table.canvas.focus_force()

@@ -6,7 +6,7 @@ import zlib
 from functools import cache
 from pathlib import Path
 
-from .palette import CHECK_FOCUS, DIM, GOLD, MUTED, SUNKEN, TEXT, channels, hsl, scale
+from .palette import colors, blend, channels, hsl, scale
 
 
 ASSETS = Path(__file__).with_name("assets")
@@ -27,7 +27,7 @@ def tinted_icon(root, source, color, *, interior=None):
     # Recover alpha from two composites so the original antialiasing is preserved.
     width, height = source.width(), source.height()
     layers = []
-    for background in (TEXT, scale(SUNKEN, 0)):
+    for background in (colors.TEXT, scale(colors.SUNKEN, 0)):
         layer = tk.PhotoImage(master=root, width=width, height=height)
         layer.put(background, to=(0, 0, width, height))
         root.tk.call(layer, "copy", source, "-compositingrule", "overlay")
@@ -64,17 +64,11 @@ def load_icons(root):
         ("craft", (40, (157, 150, 151))),
         ("parametres", (44, (188, 188, 188))),
     ):
-        icons[name] = tinted_icon(root, icons[name], DIM, interior=interior)
-    icons["recherche"] = tinted_icon(root, icons["recherche"], MUTED)
+        icons[name] = tinted_icon(root, icons[name], colors.DIM, interior=interior)
+    icons["recherche"] = tinted_icon(root, icons["recherche"], colors.MUTED)
     for name in ("reduire", "agrandir", "restaurer", "fermer"):
-        icons[name] = tinted_icon(root, icons[name], TEXT)
+        icons[name] = tinted_icon(root, icons[name], colors.TEXT)
     return icons
-
-
-def blend(start, end, ratio):
-    first = bytes.fromhex(start[1:])
-    last = bytes.fromhex(end[1:])
-    return "#" + bytes(round(a + (b - a) * ratio) for a, b in zip(first, last)).hex()
 
 
 @cache
@@ -180,8 +174,8 @@ def favorite_stars(master, size=22):
             rows.append(round(255 * alpha / 16))
         return rgba_image(master, size, size, rows)
 
-    return (render(channels(SUNKEN), .12), render(channels(scale(SUNKEN, 1.2)), .18),
-            render(channels(GOLD), .35))
+    return (render(channels(colors.SUNKEN), .12), render(channels(scale(colors.SUNKEN, 1.2)), .18),
+            render(channels(colors.GOLD), .35))
 
 
 def checkbox_images(master):
@@ -193,12 +187,12 @@ def checkbox_images(master):
 
     def render(edge, tick, checked):
         image = rounded_image(master, 18, 18, 4, edge)
-        image.put(SUNKEN, to=(2, 2, 16, 16))
+        image.put(colors.SUNKEN, to=(2, 2, 16, 16))
         if checked:
-            colors = [blend(SUNKEN, tick, max(0, min(1, alpha))) for alpha in mask]
-            image.put([colors[i:i + 12] for i in range(0, len(colors), 12)], to=(3, 3))
+            pixels = [blend(colors.SUNKEN, tick, max(0, min(1, alpha))) for alpha in mask]
+            image.put([pixels[i:i + 12] for i in range(0, len(pixels), 12)], to=(3, 3))
         return image
 
     return tuple(render(edge, tick, checked)
-                 for edge, tick in ((DIM, GOLD), (scale(DIM, .7), hsl(GOLD, .7, .7)), (CHECK_FOCUS, GOLD))
+                 for edge, tick in ((colors.DIM, colors.GOLD), (scale(colors.DIM, .7), hsl(colors.GOLD, .7, .7)), (colors.CHECK_FOCUS, colors.GOLD))
                  for checked in (False, True))

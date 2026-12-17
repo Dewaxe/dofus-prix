@@ -188,6 +188,20 @@ class StoreTest(unittest.TestCase):
                 self.store.db.execute("INSERT OR REPLACE INTO preferences VALUES ('window_placement', ?)", (value,))
                 self.assertIsNone(self.store.window_placement())
 
+    def test_theme_survives_reopening_and_server_changes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "historique.sqlite3"
+            original = Store(path)
+            original.save_settings("Imagiro", (), "Emerald Mine")
+            original.set_active_server("Tylezia")
+            original.close()
+            reopened = Store(path)
+            try:
+                self.assertEqual(reopened.theme_name(), "Emerald Mine")
+                self.assertEqual(reopened.active_server(), "Tylezia")
+            finally:
+                reopened.close()
+
     def test_history_and_recipe_states_survive_reopening(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "historique.sqlite3"

@@ -1,2 +1,2 @@
 APP_NAME = "Prifus"
-VERSION = "0.08.03"
+VERSION = "0.09"

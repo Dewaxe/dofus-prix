@@ -23,10 +23,9 @@ from .model import (
     total_quote,
 )
 from .scan import combine_readings, reading_parts, scan_frame
-from .theme import (
-    BORDER, GOLD, RAISED, MUTED, ROW_HOVER, SURFACE, TABLE_ROW, TEXT, WINE, configure_theme, dark_caption, dialog_shell, show_dialog,
-)
-from .widgets import Amount, FavoriteButton, MoneyLabel, Row, RowList, RowTitle, ScrollTable, ViewportTable
+from .palette import colors
+from .theme import configure_theme, dark_caption, dialog_shell, show_dialog
+from .widgets import ThemePicker, Amount, FavoriteButton, MoneyLabel, Row, RowList, RowTitle, ScrollTable, ViewportTable
 from .windows import game_windows, watch
 
 
@@ -77,11 +76,7 @@ class App:
         root.geometry("1050x780")
         root.minsize(620, 640)
         root.protocol("WM_DELETE_WINDOW", self.close)
-        configure_theme(root)
-        self.ui_icons = load_icons(root)
-        self.stars = favorite_stars(self.root)
-        self.currency = self.ui_icons["kamas-compact"]
-        self.large_currency = self.ui_icons["kamas"]
+        self.load_theme(store.theme_name())
 
         self.server = tk.StringVar(root, store.active_server())
         self.server_caption = tk.StringVar(root)
@@ -120,28 +115,28 @@ class App:
         self.root.deiconify()
 
     def build_layout(self):
-        self.header = tk.Canvas(self.root, width=1, height=46, background=WINE, highlightthickness=0, borderwidth=0)
+        self.header = tk.Canvas(self.root, width=1, height=46, background=colors.WINE, highlightthickness=0, borderwidth=0)
         self.header.pack(fill="x")
         self.header_image = None
         self.header_background = self.header.create_image(0, 0, anchor="nw")
-        self.header.create_text(14, 23, text=VERSION, font=("Open Sans SemiBold", 9), fill=MUTED, anchor="w")
+        self.header.create_text(14, 23, text=VERSION, font=("Open Sans SemiBold", 9), fill=colors.MUTED, anchor="w")
         title_font = font.Font(root=self.root, family="Montserrat ExtraBold", size=-24)
         logo = self.ui_icons["prifus"]
         self.brand_width = logo.width() + 6 + title_font.measure(APP_NAME)
         self.logo_item = self.header.create_image(0, 23, image=logo, anchor="w")
-        self.title_item = self.header.create_text(0, 23, text=APP_NAME, font=title_font, fill=TEXT, anchor="w")
+        self.title_item = self.header.create_text(0, 23, text=APP_NAME, font=title_font, fill=colors.TEXT, anchor="w")
         self.header_title_font = title_font
         self.settings_button = GameButton(
-            self.header, "", self.settings, image=self.ui_icons["parametres"], background=WINE, flat=True,
+            self.header, "", self.settings, image=self.ui_icons["parametres"], background=colors.WINE, flat=True,
         )
-        window_button = {"background": WINE, "flat": True, "width": 32}
+        window_button = {"background": colors.WINE, "flat": True, "width": 32}
         minimize = GameButton(self.header, "", self.root.iconify, image=self.ui_icons["reduire"], **window_button)
         self.maximize_button = GameButton(
             self.header, "", self.toggle_maximized, image=self.ui_icons["agrandir"], **window_button,
         )
         close = GameButton(self.header, "", self.close, image=self.ui_icons["fermer"], **window_button)
         self.window_actions = (minimize, self.maximize_button, close)
-        self.top_resize = tk.Canvas(self.header, height=5, background=WINE, highlightthickness=0, borderwidth=0,
+        self.top_resize = tk.Canvas(self.header, height=5, background=colors.WINE, highlightthickness=0, borderwidth=0,
                                     cursor="sb_v_double_arrow")
         self.resize_background = self.top_resize.create_image(0, 0, anchor="nw")
         self.header.bind("<Configure>", self.draw_header)
@@ -164,7 +159,7 @@ class App:
         status = ttk.Label(footer, textvariable=self.status, style="Small.TLabel", wraplength=430, justify="left")
         status.pack(side="left", fill="x", expand=True)
         status.bind("<Configure>", lambda event: status.configure(wraplength=max(100, event.width)))
-        tk.Frame(self.root, height=1, background=BORDER).pack(side="bottom", fill="x")
+        tk.Frame(self.root, height=1, background=colors.BORDER).pack(side="bottom", fill="x")
 
         page_frame = ttk.Frame(self.root, padding=(14, 11))
         page_frame.pack(fill="both", expand=True)
@@ -330,10 +325,10 @@ class App:
         self.comparison.columnconfigure(0, weight=1)
         overview = ttk.Frame(self.comparison, style="Surface.TFrame", padding=(12, 9))
         overview.grid(row=0, column=0, sticky="ew")
-        self.item_art = tk.Canvas(overview, width=72, height=72, background=SURFACE, highlightthickness=0)
+        self.item_art = tk.Canvas(overview, width=72, height=72, background=colors.SURFACE, highlightthickness=0)
         self.item_art.pack(side="left", padx=(0, 12))
-        self.item_border = rounded_image(self.item_art, 70, 70, 8, BORDER)
-        self.item_background = rounded_image(self.item_art, 68, 68, 7, RAISED)
+        self.item_border = rounded_image(self.item_art, 70, 70, 8, colors.BORDER)
+        self.item_background = rounded_image(self.item_art, 68, 68, 7, colors.RAISED)
         self.item_art.create_image(36, 36, image=self.item_border)
         self.item_art.create_image(36, 36, image=self.item_background)
         self.artwork_slot = self.item_art.create_image(36, 36)
@@ -613,7 +608,7 @@ class App:
 
         def hover(event):
             active = event.type == tk.EventType.Enter
-            color = ROW_HOVER if active else TABLE_ROW
+            color = colors.ROW_HOVER if active else colors.TABLE_ROW
             entry.backdrop.row_color = color
             entry.backdrop.itemconfigure("all", fill=color)
             for cell in cells:
@@ -636,7 +631,7 @@ class App:
 
     @staticmethod
     def outline_ingredient(entry, selected):
-        outline = GOLD if entry.part and entry.part[:2] == selected else ""
+        outline = colors.GOLD if entry.part and entry.part[:2] == selected else ""
         if getattr(entry.backdrop, "row_outline", "") != outline:
             entry.backdrop.row_outline = outline
             entry.backdrop.itemconfigure("all", outline=outline)
@@ -840,9 +835,9 @@ class App:
 
     def paint_favorite_row(self, entry):
         selected = self.favorite_selection == entry.data[:2]
-        color = ROW_HOVER if entry.hovered else TABLE_ROW
+        color = colors.ROW_HOVER if entry.hovered else colors.TABLE_ROW
         entry.backdrop.row_color = color
-        entry.backdrop.row_outline = GOLD if selected else ""
+        entry.backdrop.row_outline = colors.GOLD if selected else ""
         entry.backdrop.itemconfigure("all", fill=color, outline=entry.backdrop.row_outline)
         for cell in (entry.icon, entry.title, entry.price, entry.craft):
             cell.configure(background=color)
@@ -1020,7 +1015,7 @@ class App:
             width, height = image.width(), image.height()
             mask = self.artwork_mask
             if mask is None or (width, height) != (mask.width(), mask.height()):
-                self.artwork_mask = rounded_image(self.item_art, width, height, 7, RAISED, cutout=True)
+                self.artwork_mask = rounded_image(self.item_art, width, height, 7, colors.RAISED, cutout=True)
         self.item_art.itemconfigure(self.artwork_corners, image=self.artwork_mask if image else "")
 
     def apply_icons(self):
@@ -1049,9 +1044,67 @@ class App:
             self.catalog_list.refresh()
         self.root.after(120, self.apply_icons)
 
+    def load_theme(self, name):
+        colors.use(name)
+        configure_theme(self.root)
+        self.ui_icons = load_icons(self.root)
+        self.stars = favorite_stars(self.root)
+        self.currency = self.ui_icons["kamas-compact"]
+        self.large_currency = self.ui_icons["kamas"]
+
+    def apply_theme(self, name):
+        if name == colors.name:
+            return
+        page, favorite = self.active_tab, self.favorite_tab
+        selected, offset = self.catalog_list.selected, self.catalog_list.offset
+        capture, refresh = self.capture_button.enabled, self.refresh_button.enabled
+        self.root.update_idletasks()
+        for widget in self.root.pack_slaves():
+            widget.destroy()
+        self.load_theme(name)
+        self.active_tab = self.favorite_tab = None
+        self.build_layout()
+        if self.custom_header:
+            bind_window_drag(self.root, self.header)
+            bind_top_resize(self.root, self.top_resize)
+            self.update_maximize_button()
+        if self.reader is not None:
+            self.capture_button.set_label("Arrêter la lecture", primary=False)
+        self.capture_button.set_enabled(capture)
+        self.refresh_button.set_enabled(refresh)
+        self.catalog_list.selected, self.catalog_list.offset = selected, offset
+        self.catalog_stale = True
+        self.show_favorite_tab(favorite)
+        self.refresh_favorites()
+        self.show_page(page)
+        if self.name:
+            self.display(self.name, self.item_id)
+
+    def show_help(self):
+        dialog = InlineDialog(self.root, f"Comment utiliser {APP_NAME}")
+        content = dialog.body
+        steps = (
+            f"Choisissez votre serveur et placez les fenêtres de Dofus et de {APP_NAME} côte à côte.",
+            "Cliquez sur « Démarrer la lecture ». Laissez une infobulle, une recette ou une offre en HDV visible environ deux secondes.",
+            "Survolez les ingrédients pour relever leur prix moyen et consultez leurs offres en HDV pour compléter le prix craft.",
+            "Double-cliquez sur un objet du catalogue pour ouvrir sa fiche.",
+        )
+        for index, step in enumerate(steps, 1):
+            ttk.Label(
+                content, text=f"{index}. {step}", style="SurfaceMuted.TLabel", wraplength=475, justify="left",
+            ).pack(anchor="w", pady=2)
+
+        close = GameButton(dialog.actions, "Fermer", dialog.close)
+        close.pack(side="right")
+        dialog.open(close)
+
     def settings(self):
         dialog = InlineDialog(self.root, "Paramètres")
         content, actions = dialog.body, dialog.actions
+        ttk.Label(content, text="Choix du thème", style="Section.TLabel").pack(anchor="w")
+        picker = ThemePicker(content)
+        picker.pack(fill="x", pady=(3, 6))
+        tk.Frame(content, height=1, background=colors.BORDER).pack(fill="x", pady=(0, 10))
         servers = {key(name): name for name in self.store.servers()}
         added = {}
         selected = tk.StringVar(dialog, self.server.get())
@@ -1074,21 +1127,10 @@ class App:
         field.pack(side="left", fill="x", expand=True)
         ttk.Label(content, textvariable=feedback, style="SurfaceMuted.TLabel", wraplength=355).pack(anchor="w")
 
-        tk.Frame(content, height=1, background=BORDER).pack(fill="x", pady=(13, 10))
+        tk.Frame(content, height=1, background=colors.BORDER).pack(fill="x", pady=(13, 10))
         ttk.Label(content, text="Catalogue", style="Section.TLabel").pack(anchor="w")
         ttk.Label(content, textvariable=self.catalog_status, style="Small.TLabel").pack(anchor="w", pady=(2, 0))
-        tk.Frame(content, height=1, background=BORDER).pack(fill="x", pady=(10, 10))
-        ttk.Label(content, text=f"Comment utiliser {APP_NAME}", style="Section.TLabel").pack(anchor="w", pady=(0, 5))
-        steps = (
-            f"Choisissez votre serveur et placez les fenêtres de Dofus et de {APP_NAME} côte à côte.",
-            "Cliquez sur « Démarrer la lecture ». Laissez une infobulle, une recette ou une offre en HDV visible environ deux secondes.",
-            "Survolez les ingrédients pour relever leur prix moyen et consultez leurs offres en HDV pour compléter le prix craft.",
-            "Double-cliquez sur un objet du catalogue pour ouvrir sa fiche.",
-        )
-        for index, step in enumerate(steps, 1):
-            ttk.Label(
-                content, text=f"{index}. {step}", style="SurfaceMuted.TLabel", wraplength=475, justify="left",
-            ).pack(anchor="w", pady=2)
+        GameButton(actions, "Aide", self.show_help).pack(side="left")
 
         def add():
             name = clean_name(new_name.get())
@@ -1104,12 +1146,15 @@ class App:
 
         def save():
             try:
-                self.store.set_active_server(selected.get(), added=added.values())
+                self.store.save_settings(selected.get(), added.values(), picker.value)
             except (ValueError, sqlite3.Error) as error:
                 feedback.set(str(error))
                 return
-            self.server.set(self.store.active_server())
+            theme = picker.value
+            if self.server.get() != self.store.active_server():
+                self.server.set(self.store.active_server())
             dialog.close()
+            self.apply_theme(theme)
 
         def delete(name, *, confirmed=False):
             if not name:

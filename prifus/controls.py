@@ -2,24 +2,13 @@ import tkinter as tk
 from math import exp
 from tkinter import font, ttk
 
-from .assets import blend, corner_coverages, rgba_image, rounded_image
-from .palette import (
-    BORDER, CONTROL, DIM, FOCUS, GOLD, HEADER_EDGE, MUTED, PRIMARY, SUNKEN, SURFACE,
-    TABLE_ROW, TEXT, WINE, channels, hsl, scale,
-)
-
-
-HEADER_STOPS = tuple(
-    (position, blend(HEADER_EDGE, WINE, weight))
-    for position, weight in ((0, 0), (.1, .09), (.25, .46), (.4, .79), (.5, 1))
-)
-HEADER_TOP = ((0, blend(HEADER_EDGE, TEXT, .17)), (.5, blend(WINE, TEXT, .2)))
-HEADER_BOTTOM = ((0, blend(HEADER_EDGE, WINE, .65)), (.5, scale(WINE, 1.12)))
+from .assets import corner_coverages, rgba_image, rounded_image
+from .palette import colors, blend, channels, scale
 
 
 def header_gradient(master, width, height):
     def row(stops):
-        colors = []
+        pixels = []
         index = 0
         for x in range((width + 1) // 2):
             position = x / (width - 1)
@@ -27,13 +16,13 @@ def header_gradient(master, width, height):
                 index += 1
             left, start = stops[index]
             right, end = stops[index + 1]
-            colors.append(blend(start, end, (position - left) / (right - left)))
-        return "{" + " ".join(colors + colors[:width // 2][::-1]) + "}"
+            pixels.append(blend(start, end, (position - left) / (right - left)))
+        return "{" + " ".join(pixels + pixels[:width // 2][::-1]) + "}"
 
     image = tk.PhotoImage(master=master, width=width, height=height)
-    image.put(f"{row(HEADER_TOP)} {row(HEADER_STOPS)}")
+    image.put(f"{row(colors.HEADER_TOP)} {row(colors.HEADER_STOPS)}")
     image.tk.call(image, "copy", image, "-from", 0, 1, width, 2, "-to", 0, 1, width, height - 1)
-    image.put(row(HEADER_BOTTOM), to=(0, height - 1))
+    image.put(row(colors.HEADER_BOTTOM), to=(0, height - 1))
     return image
 
 
@@ -58,22 +47,6 @@ def tracked_text(canvas, x, y, text, typeface, spacing, color):
     for letter in text:
         canvas.create_text(x, y, text=letter, font=typeface, anchor="w", fill=color)
         x += typeface.measure(letter) + spacing
-
-
-def button_colors(base):
-    states = {
-        "normal": base, "hover": scale(base, 1.2),
-        "pressed": scale(base, 1.4), "disabled": hsl(base, .7, .7),
-    }
-    return {
-        state: (scale(color, 1.06), color, scale(color, .88),
-                scale(color, .65 if base == PRIMARY else 1.4))
-        for state, color in states.items()
-    }
-
-
-PRIMARY_BUTTON_COLORS = button_colors(PRIMARY)
-GRAY_BUTTON_COLORS = button_colors(CONTROL)
 
 
 def button_face(master, width, height, state, palette, *, highlight, inset):
@@ -103,11 +76,11 @@ def button_face(master, width, height, state, palette, *, highlight, inset):
 
 
 class GameButton(tk.Canvas):
-    def __init__(self, parent, text, command, *, primary=False, image=None, background=SURFACE,
+    def __init__(self, parent, text, command, *, primary=False, image=None, background=None,
                  width=None, flat=False, icon_offset=0, padding=16):
         if width is None:
             width = image.width() + 13 if image else 32
-        super().__init__(parent, width=width, height=35 if flat else 32, background=background,
+        super().__init__(parent, width=width, height=35 if flat else 32, background=background or colors.SURFACE,
                          borderwidth=0, highlightthickness=0, takefocus=True)
         self.command = command
         self.primary = primary
@@ -191,11 +164,11 @@ class GameButton(tk.Canvas):
         background = self.cget("background")
         surface_key = width, height, self.primary, state, focused, background
         if self.surface_key != surface_key:
-            palette = (PRIMARY_BUTTON_COLORS if self.primary else GRAY_BUTTON_COLORS)[state]
+            palette = (colors.PRIMARY_BUTTON_COLORS if self.primary else colors.GRAY_BUTTON_COLORS)[state]
             _, mid, bottom, edge = palette
             inset = edge
             highlight = scale(mid, 1.2)
-            shadow = blend(background, scale(SUNKEN, .5),
+            shadow = blend(background, scale(colors.SUNKEN, .5),
                            .38 if state == "pressed" else .56)
             self.shadow = rounded_image(self, width - 2, height - 3, 4, shadow)
             edge_bottom = None if self.primary else blend(edge, bottom, .65)
@@ -203,7 +176,7 @@ class GameButton(tk.Canvas):
             self.face = button_face(self, width - 4, height - 5, state, palette, highlight=highlight, inset=inset)
             self.halo = None
             if state == "hover" or focused:
-                light = blend(background, PRIMARY if self.primary else TEXT,
+                light = blend(background, colors.PRIMARY if self.primary else colors.TEXT,
                               .16 if state == "hover" else .10)
                 self.halo = rounded_image(self, width, height - 1, 5, light)
             self.surface_key = surface_key
@@ -218,13 +191,13 @@ class GameButton(tk.Canvas):
         if self.image:
             icon_left = (width - self.font.measure(self.text) - self.icon_space) // 2
             self.create_image(icon_left, y + self.icon_offset, image=self.image, anchor="w")
-        outline = SUNKEN
-        shadow = scale(SUNKEN, .7)
+        outline = colors.SUNKEN
+        shadow = scale(colors.SUNKEN, .7)
         text_options = {"text": self.text, "font": self.font}
         self.create_text(x, y + 2, fill=shadow, **text_options)
         for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
             self.create_text(x + dx, y + dy, fill=outline, **text_options)
-        self.create_text(x, y, fill=TEXT if self.enabled else DIM, **text_options)
+        self.create_text(x, y, fill=colors.TEXT if self.enabled else colors.DIM, **text_options)
 
     def draw(self, _event=None):
         self.delete("all")
@@ -259,8 +232,8 @@ class GameButton(tk.Canvas):
             x -= (image_width + gap) / 2
             self.create_image(x, middle + self.icon_offset, anchor="w", image=self.image)
             x += image_width + gap
-        tracked_text(self, x, middle + 1, self.text, self.font, 0, SUNKEN)
-        tracked_text(self, x, middle, self.text, self.font, 0, TEXT if self.enabled else DIM)
+        tracked_text(self, x, middle + 1, self.text, self.font, 0, colors.SUNKEN)
+        tracked_text(self, x, middle, self.text, self.font, 0, colors.TEXT if self.enabled else colors.DIM)
 
 
 class TableCheckbutton(ttk.Checkbutton):
@@ -275,35 +248,22 @@ class TableCheckbutton(ttk.Checkbutton):
 
 
 TAB_SPACING = 1.65
-TAB_BACKGROUND = SURFACE
-TAB_TEXT = {"active": GOLD, "inactive": MUTED, "hover": TEXT}
-TAB_UNDERLINES = {
-    "active": (GOLD, blend(SURFACE, GOLD, .32)),
-    "inactive": (TAB_TEXT["inactive"],) * 2,
-    "hover": (TEXT, TEXT),
-}
-TAB_GLOWS = {
-    "active": (.13, .22, channels(GOLD)),
-    "hover": (.10, .16, (255, 255, 255)),
-}
-
-
 def tab_strip(master, width, height, slots):
     line = height - 3  # Two underline rows above the shared separator.
     glow_rows = [
-        bytearray(bytes.fromhex(blend(TAB_BACKGROUND, TABLE_ROW, y / (line - 1))[1:]) * width)
+        bytearray(bytes.fromhex(blend(colors.TAB_BACKGROUND, colors.TABLE_ROW, y / (line - 1))[1:]) * width)
         for y in range(line)
     ]
-    rows = glow_rows + [bytearray(channels(TABLE_ROW) * width) for _ in range(2)]
-    rows.append(bytearray(channels(BORDER) * width))
+    rows = glow_rows + [bytearray(channels(colors.TABLE_ROW) * width) for _ in range(2)]
+    rows.append(bytearray(channels(colors.BORDER) * width))
 
     broad_decay = [exp(-(line - 1 - y) / 11) for y in range(line)]
     narrow_decay = [exp(-(line - 1 - y) / 4) for y in range(line)]
     for state, left, right in slots:
         start, stop = round(left), round(right) - 1
         center = (start + stop - 1) / 2
-        if state in TAB_GLOWS:
-            broad, narrow, tint = TAB_GLOWS[state]
+        if state in colors.TAB_GLOWS:
+            broad, narrow, tint = colors.TAB_GLOWS[state]
             red, green, blue = tint
             # At four broad standard deviations the contribution is below 0.02 RGB units.
             # This span extends independently of the tab's hit area.
@@ -318,7 +278,7 @@ def tab_strip(master, width, height, slots):
                     row[pixel + 1] += round(strength * green)
                     row[pixel + 2] += round(strength * blue)
 
-        middle, ends = TAB_UNDERLINES[state]
+        middle, ends = colors.TAB_UNDERLINES[state]
         half_width = max(1, (stop - start - 1) // 2)
         for x in range(max(0, start), min(width, stop)):
             ratio = 1 - min(x - start, stop - 1 - x) / half_width
@@ -333,7 +293,7 @@ def tab_strip(master, width, height, slots):
 
 class Tabs(tk.Canvas):
     def __init__(self, parent, labels, select):
-        super().__init__(parent, height=44, background=TAB_BACKGROUND, borderwidth=0, highlightthickness=0, takefocus=True)
+        super().__init__(parent, height=44, background=colors.TAB_BACKGROUND, borderwidth=0, highlightthickness=0, takefocus=True)
         self.labels = tuple(labels)
         self.select = select
         self.active = self.labels[0]
@@ -400,23 +360,23 @@ class Tabs(tk.Canvas):
         self.delete("all")
         self.create_image(0, 0, anchor="nw", image=self.strip)
         for label, (state, left, _) in zip(self.labels, slots):
-            tracked_text(self, left + 26, (height - 2) // 2, label.upper(), self.font, TAB_SPACING, TAB_TEXT[state])
+            tracked_text(self, left + 26, (height - 2) // 2, label.upper(), self.font, TAB_SPACING, colors.TAB_TEXT[state])
 
 
 class SearchBox(tk.Canvas):
     def __init__(self, parent, variable, icon, *, width=282):
-        super().__init__(parent, width=width, height=34, background=SURFACE, borderwidth=0, highlightthickness=0)
+        super().__init__(parent, width=width, height=34, background=colors.SURFACE, borderwidth=0, highlightthickness=0)
         self.variable = variable
         self.icon = icon
         self.hover = False
         self.entry = tk.Entry(
-            self, textvariable=variable, background=SUNKEN, foreground=TEXT, insertbackground=TEXT,
+            self, textvariable=variable, background=colors.SUNKEN, foreground=colors.TEXT, insertbackground=colors.TEXT,
             relief="flat", borderwidth=0, highlightthickness=0,
             font="TkDefaultFont",
         )
         self.entry.place(x=31, y=4, relwidth=1, width=-60, height=26)
         self.placeholder = tk.Label(
-            self, text="Rechercher...", background=SUNKEN, foreground=MUTED, borderwidth=0, anchor="w",
+            self, text="Rechercher...", background=colors.SUNKEN, foreground=colors.MUTED, borderwidth=0, anchor="w",
         )
         self.placeholder.bind("<Button-1>", lambda _: self.entry.focus_set())
         self.entry.bind("<FocusIn>", self.draw)
@@ -426,7 +386,8 @@ class SearchBox(tk.Canvas):
         self.bind("<Button-1>", self.click)
         self.bind("<Enter>", lambda _: self.set_hover(True))
         self.bind("<Leave>", lambda _: self.set_hover(False))
-        self.variable.trace_add("write", self.draw)
+        trace = self.variable.trace_add("write", self.draw)
+        self.bind("<Destroy>", lambda _: self.variable.trace_remove("write", trace))
 
     def set_hover(self, hover):
         self.hover = hover
@@ -448,13 +409,13 @@ class SearchBox(tk.Canvas):
         if width < 5 or height < 5:
             return
         focused = self.focus_get() == self.entry
-        edge = FOCUS if focused else scale(BORDER, 1.2) if self.hover else BORDER
-        rounded_box(self, 1, 1, width - 1, height - 1, fill=SUNKEN, outline=edge)
+        edge = colors.FOCUS if focused else scale(colors.BORDER, 1.2) if self.hover else colors.BORDER
+        rounded_box(self, 1, 1, width - 1, height - 1, fill=colors.SUNKEN, outline=edge)
         self.create_image(18, height // 2, image=self.icon)
         if self.variable.get():
             x = width - 16
-            self.create_line(x - 4, 13, x + 4, 21, fill=MUTED, width=1.5)
-            self.create_line(x + 4, 13, x - 4, 21, fill=MUTED, width=1.5)
+            self.create_line(x - 4, 13, x + 4, 21, fill=colors.MUTED, width=1.5)
+            self.create_line(x + 4, 13, x - 4, 21, fill=colors.MUTED, width=1.5)
         if not focused and not self.variable.get():
             self.placeholder.place(x=31, y=4, height=26)
         else:
@@ -463,7 +424,7 @@ class SearchBox(tk.Canvas):
 
 class InlineDialog(tk.Frame):
     def __init__(self, root, title, *, on_dismiss=None):
-        backdrop = SUNKEN
+        backdrop = colors.SUNKEN
         super().__init__(root, background=backdrop, borderwidth=0, highlightthickness=0)
         self.root = root
         self.on_dismiss = on_dismiss
@@ -472,12 +433,12 @@ class InlineDialog(tk.Frame):
         ttk.Label(self.panel, text=title, style="ModalTitle.TLabel", anchor="center", padding=(12, 8)).pack(fill="x")
         self.body = ttk.Frame(self.panel, style="Surface.TFrame", padding=(14, 12))
         self.body.pack(fill="both")
-        tk.Frame(self.panel, height=1, background=BORDER).pack(fill="x")
+        tk.Frame(self.panel, height=1, background=colors.BORDER).pack(fill="x")
         self.actions = ttk.Frame(self.panel, style="Surface.TFrame", padding=(14, 9))
         self.actions.pack(fill="x")
         radius = 10
         self.corner_mask = rounded_image(self, 2 * radius, 2 * radius, radius, backdrop, cutout=True)
-        for y, color, vertical in ((0, WINE, "n"), (1, SURFACE, "s")):
+        for y, color, vertical in ((0, colors.WINE, "n"), (1, colors.SURFACE, "s")):
             for x, horizontal in ((0, "w"), (1, "e")):
                 corner = tk.Canvas(self.panel, width=radius, height=radius, highlightthickness=0, background=color)
                 corner.create_image(-x * radius, -y * radius, anchor="nw", image=self.corner_mask)

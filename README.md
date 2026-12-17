@@ -1,6 +1,10 @@
 # Prifus
 
-Prifus 0.08.03 est une application Windows pour comparer le prix d’achat d’un objet dans Dofus 3 avec le coût de sa fabrication.
+Prifus 0.09 est une application Windows pour comparer le prix d’achat d’un objet dans Dofus 3 avec le coût de sa fabrication.
+
+## Choix du thème
+
+Dans **Paramètres → Choix du thème**, survolez un cercle pour lire son nom. Cliquez sur un cercle ou utilisez Tab puis les flèches gauche et droite. **Valider** applique le thème et le conserve pour tous les serveurs. **Annuler** garde le thème actuel. Brakmar est le thème par défaut.
 
 ## Comparer les coûts
 

@@ -4,7 +4,7 @@ from tkinter import font, ttk
 
 from .controls import rounded_box
 from .model import UNKNOWN, format_amount, relative_date
-from .palette import BACKGROUND, BORDER, DIM, MUTED, ROW_HOVER, GOLD, SUNKEN, SURFACE, TABLE_ROW, TEXT
+from .palette import THEMES, colors
 
 
 class ReadingHint:
@@ -30,13 +30,51 @@ class ReadingHint:
         self.popup.geometry(f"+{widget.winfo_rootx()}+{widget.winfo_rooty() + widget.winfo_height() + 4}")
         date = relative_date(self.date)
         text = self.text or (f"{self.caption}, {date[0].lower()}{date[1:]}" if self.caption else date)
-        tk.Label(self.popup, text=text, background=SUNKEN,
-                 foreground=TEXT, padx=8, pady=4).pack()
+        tk.Label(self.popup, text=text, background=colors.SUNKEN,
+                 foreground=colors.TEXT, padx=8, pady=4).pack()
 
     def hide(self, _event=None):
         if self.popup:
             self.popup.destroy()
             self.popup = None
+
+
+class ThemePicker(ttk.Frame):
+    """One keyboard stop, with arrows to browse the swatches."""
+    def __init__(self, parent):
+        super().__init__(parent, style="Surface.TFrame")
+        self.names = list(THEMES)
+        self.value = colors.name
+        self.swatches = {}
+        for name, (header, dark, base, accent) in THEMES.items():
+            circle = tk.Canvas(self, width=44, height=48, background=colors.SURFACE,
+                               highlightthickness=0, cursor="hand2", takefocus=False)
+            circle.pack(side="left", expand=True)
+            for start, fill in ((0, header), (120, dark), (240, base)):
+                circle.create_arc(5, 7, 39, 41, start=start, extent=120, fill=fill, outline="black")
+            circle.create_oval(14, 16, 30, 32, fill=accent, outline="black")
+            circle.create_oval(2, 4, 42, 44, width=2, outline="", tags="ring")
+            circle.hint = ReadingHint(circle, show_date=False)
+            circle.hint.text = name
+            circle.bind("<Button-1>", lambda _, n=name: self.choose(n))
+            for key, step in (("Left", -1), ("Right", 1)):
+                circle.bind("<" + key + ">", lambda _, d=step: self.move(d))
+            circle.bind("<FocusIn>", lambda _, c=circle: c.hint.show())
+            circle.bind("<FocusOut>", lambda _, c=circle: c.hint.hide())
+            self.swatches[name] = circle
+        self.choose(self.value, focus=False)
+
+    def choose(self, name, focus=True):
+        self.value = name
+        for label, circle in self.swatches.items():
+            circle.configure(takefocus=label == name)
+            circle.itemconfigure("ring", outline=THEMES[name][3] if label == name else "")
+        if focus:
+            self.swatches[name].focus_set()
+
+    def move(self, step):
+        self.choose(self.names[(self.names.index(self.value) + step) % len(self.names)])
+        return "break"
 
 
 def favorite_hint(active):
@@ -45,7 +83,7 @@ def favorite_hint(active):
 
 class FavoriteButton(tk.Button):
     def __init__(self, parent, stars, command):
-        super().__init__(parent, command=command, background=SURFACE, activebackground=SURFACE,
+        super().__init__(parent, command=command, background=colors.SURFACE, activebackground=colors.SURFACE,
                          borderwidth=0, highlightthickness=0, relief="flat", overrelief="flat",
                          image=stars[0], padx=0, pady=0)
         self.stars = stars
@@ -108,12 +146,12 @@ class Amount:
 
 class RowTitle(tk.Canvas):
     def __init__(self, parent, typeface, wrap_limit):
-        super().__init__(parent, background=TABLE_ROW, highlightthickness=0, width=1, height=1, cursor="hand2")
+        super().__init__(parent, background=colors.TABLE_ROW, highlightthickness=0, width=1, height=1, cursor="hand2")
         self.typeface = typeface
         self.wrap_limit = wrap_limit
         self.caption = ""
         self.displayed_title = None
-        self.text = self.create_text(0, 0, font=typeface, anchor="w", fill=TEXT)
+        self.text = self.create_text(0, 0, font=typeface, anchor="w", fill=colors.TEXT)
         self.hint = ReadingHint(self, show_date=False)
         self.bind("<Configure>", self.draw)
 
@@ -156,7 +194,7 @@ class RowPrices(tk.Canvas):
     """Paint the regular price and the alternative together in one cell."""
 
     def __init__(self, parent, symbol, typeface, small_font, market_font=None):
-        super().__init__(parent, background=TABLE_ROW, highlightthickness=0, width=1, height=1)
+        super().__init__(parent, background=colors.TABLE_ROW, highlightthickness=0, width=1, height=1)
         self.symbol = symbol
         self.symbol_width = symbol.width() + 3
         self.market_font = market_font or typeface
@@ -189,7 +227,7 @@ class RowPrices(tk.Canvas):
             amount = amounts[index]
             has_value = amount.value is not None
             text = format_amount(amount.value) if has_value else amount.empty
-            color = MUTED if index else TEXT if amount.market and has_value else MUTED
+            color = colors.MUTED if index else colors.TEXT if amount.market and has_value else colors.MUTED
             face = self.market_font if not index and amount.market and has_value else self.fonts[index]
             self.itemconfigure(text_id, text=text, fill=color, state="normal", font=face)
             self.itemconfigure(image_id, state="normal" if has_value else "hidden")
@@ -222,7 +260,7 @@ class RowPrices(tk.Canvas):
 
 class TableScrollbar(tk.Canvas):
     def __init__(self, parent, move, *, top=0):
-        super().__init__(parent, background=BACKGROUND, highlightthickness=0, width=13, takefocus=False)
+        super().__init__(parent, background=colors.BACKGROUND, highlightthickness=0, width=13, takefocus=False)
         self.move = move
         self.top = top
         self.first, self.last = 0.0, 1.0
@@ -261,8 +299,8 @@ class TableScrollbar(tk.Canvas):
         if self.last - self.first < 1:
             top, size, _ = self.thumb()
             if size > 6:
-                self.create_rectangle(5, self.top, 11, self.winfo_height() - 3, fill=BACKGROUND, outline="")
-                self.create_line(8, top + 3, 8, top + size - 3, fill=MUTED, width=5, capstyle="round")
+                self.create_rectangle(5, self.top, 11, self.winfo_height() - 3, fill=colors.BACKGROUND, outline="")
+                self.create_line(8, top + 3, 8, top + size - 3, fill=colors.MUTED, width=5, capstyle="round")
 
 
 class ScrollTable(ttk.Frame):
@@ -272,11 +310,11 @@ class ScrollTable(ttk.Frame):
         body_font = font.nametofont("TkDefaultFont", root=parent)
         self.text_font = font.Font(root=parent, family=body_font.actual("family"), size=9)
         self.header_height = body_font.metrics("linespace") + 16
-        self.canvas = tk.Canvas(self, background=SUNKEN, highlightthickness=0, height=48, yscrollincrement=1)
+        self.canvas = tk.Canvas(self, background=colors.SUNKEN, highlightthickness=0, height=48, yscrollincrement=1)
         self.track = TableScrollbar(self, self.canvas.yview_moveto, top=self.header_height)
         self.canvas.configure(yscrollcommand=self.track.set)
         self.track.pack(side="right", fill="y")
-        self.header = tk.Canvas(self, background=SUNKEN, highlightthickness=0, height=self.header_height)
+        self.header = tk.Canvas(self, background=colors.SUNKEN, highlightthickness=0, height=self.header_height)
         self.header.pack(fill="x")
         self.canvas.pack(side="left", fill="both", expand=True)
         self.body = ttk.Frame(self.canvas, style="Inset.TFrame")
@@ -321,9 +359,9 @@ class ScrollTable(ttk.Frame):
             align = "w" if column < 2 else "e" if heading in {"Requis", "Prix", "Prix du craft"} else "center"
             edge = self.column_anchor(x, width, align)
             self.header.create_text(edge, self.header_height // 2, text=heading, anchor=align,
-                                    fill=MUTED, font=self.text_font)
+                                    fill=colors.MUTED, font=self.text_font)
         self.header.create_line(2, self.header_height - 1, self.header.winfo_width() - 3,
-                                self.header_height - 1, fill=BORDER)
+                                self.header_height - 1, fill=colors.BORDER)
 
     @staticmethod
     def column_anchor(x, width, anchor):
@@ -335,7 +373,7 @@ class ScrollTable(ttk.Frame):
 
     def add(self, widget, row, column, sticky="w"):
         if row not in self.backdrops:
-            backdrop = tk.Canvas(self.body, background=SUNKEN, highlightthickness=0, width=1, height=1)
+            backdrop = tk.Canvas(self.body, background=colors.SUNKEN, highlightthickness=0, width=1, height=1)
             backdrop.grid(row=row, column=0, columnspan=len(self.headings), sticky="nsew", padx=(1, 2), pady=(1, 4))
             backdrop.tk.call("lower", backdrop._w)
             backdrop.bind("<Configure>", self.draw_backdrop)
@@ -355,7 +393,7 @@ class ScrollTable(ttk.Frame):
         event.widget.drawn_size = size
         event.widget.delete("all")
         rounded_box(event.widget, 1, 1, event.width - 1, event.height - 1,
-                    fill=getattr(event.widget, "row_color", TABLE_ROW),
+                    fill=getattr(event.widget, "row_color", colors.TABLE_ROW),
                     outline=getattr(event.widget, "row_outline", ""))
         self.queue_headings()
 
@@ -454,7 +492,7 @@ class ViewportTable(ScrollTable):
 
     def add_slot(self):
         self.body = ttk.Frame(self.canvas, style="Inset.TFrame")
-        backdrop = tk.Canvas(self.body, background=SUNKEN, highlightthickness=0, width=1, height=1)
+        backdrop = tk.Canvas(self.body, background=colors.SUNKEN, highlightthickness=0, width=1, height=1)
         self.backdrop = backdrop
         backdrop.place(x=1, y=1, relwidth=1, width=-3, relheight=1, height=-5)
         backdrop.bind("<Configure>", self.draw_backdrop)
@@ -604,7 +642,7 @@ class RowList(ttk.Frame):
         self.price_regions = []
         self.offset = 0
         self.pending = False
-        self.canvas = tk.Canvas(self, background=SUNKEN, highlightthickness=0, takefocus=True)
+        self.canvas = tk.Canvas(self, background=colors.SUNKEN, highlightthickness=0, takefocus=True)
         family = font.nametofont("TkDefaultFont", root=parent).actual("family")
         self.body_font = font.Font(root=parent, family=family, size=10)
         self.price_font = font.Font(root=parent, family=family, size=10)
@@ -763,11 +801,11 @@ class RowList(ttk.Frame):
             row = self.render(key)
             center = y + (self.row_height - 5) // 2
             active = key == self.selected
-            fill = ROW_HOVER if key == self.hover else TABLE_ROW
-            rounded_box(canvas, 1, y + 1, width - 2, y + self.row_height - 5, fill=fill, outline=GOLD if active else "")
+            fill = colors.ROW_HOVER if key == self.hover else colors.TABLE_ROW
+            rounded_box(canvas, 1, y + 1, width - 2, y + self.row_height - 5, fill=fill, outline=colors.GOLD if active else "")
             if row.icon:
                 canvas.create_image(24, center, image=row.icon)
-            fore = TEXT
+            fore = colors.TEXT
             canvas.create_text(47, center, text=self.fit(row.name, name_limit - 56, self.body_font),
                                anchor="w", fill=fore, font=self.body_font)
             for value, edge, left in zip(row.cells, reversed(edges[:-1]), reversed(edges[1:])):
@@ -787,15 +825,15 @@ class RowList(ttk.Frame):
                         canvas.create_image(x, center, image=badge)
                         self.badge_regions.append((x - 11, x + 11, center - 11, center + 11, caption, False))
                 else:
-                    canvas.create_text(edge, center, text=value, anchor="e", fill=MUTED, font=self.small_font)
+                    canvas.create_text(edge, center, text=value, anchor="e", fill=colors.MUTED, font=self.small_font)
             y += self.row_height
 
-        canvas.create_rectangle(0, 0, width, self.header_height, fill=SUNKEN, outline="")
+        canvas.create_rectangle(0, 0, width, self.header_height, fill=colors.SUNKEN, outline="")
         canvas.create_text(13, self.header_height // 2, text=self.name_heading, anchor="w",
-                           fill=MUTED, font=self.small_font)
+                           fill=colors.MUTED, font=self.small_font)
         for (label, _), edge in zip(self.columns, reversed(edges[:-1])):
-            canvas.create_text(edge, self.header_height // 2, text=label, anchor="e", fill=MUTED, font=self.small_font)
-        canvas.create_line(2, self.header_height - 1, width - 3, self.header_height - 1, fill=BORDER)
+            canvas.create_text(edge, self.header_height // 2, text=label, anchor="e", fill=colors.MUTED, font=self.small_font)
+        canvas.create_line(2, self.header_height - 1, width - 3, self.header_height - 1, fill=colors.BORDER)
         total = max(1, len(self.rows) * self.row_height)
         self.track.set(self.offset / total, min(1, (self.offset + self.viewport()) / total))
         self.draw_tooltip()
@@ -815,21 +853,21 @@ class RowList(ttk.Frame):
                 anchor = min(max((left + right - width) / 2, 1), canvas.winfo_width() - width - 1)
                 height = self.body_font.metrics("linespace") + 12
                 y = max(1, top - height - 4)
-                rounded_box(canvas, anchor, y, anchor + width, y + height, radius=5, fill=SUNKEN, tags="tooltip")
+                rounded_box(canvas, anchor, y, anchor + width, y + height, radius=5, fill=colors.SUNKEN, tags="tooltip")
                 canvas.create_text(anchor + 9, y + height / 2, text=caption, font=self.body_font,
-                                   anchor="w", fill=TEXT, tags="tooltip")
+                                   anchor="w", fill=colors.TEXT, tags="tooltip")
                 return
 
     def draw_amount(self, amount, edge, y):
         canvas = self.canvas
         if amount.value is None:
-            canvas.create_text(edge, y, text=amount.empty, anchor="e", fill=DIM, font=self.small_font)
+            canvas.create_text(edge, y, text=amount.empty, anchor="e", fill=colors.DIM, font=self.small_font)
             return
         baseline = y - 7 if amount.note else y
         width = self.symbol.width()
         canvas.create_image(edge - width / 2, baseline + 1, image=self.symbol)
         canvas.create_text(edge - width - 3, baseline, text=format_amount(amount.value), anchor="e",
-                           fill=TEXT if amount.market else MUTED,
+                           fill=colors.TEXT if amount.market else colors.MUTED,
                            font=self.market_font if amount.market else self.price_font)
         if amount.note:
-            canvas.create_text(edge, y + 9, text=amount.note, anchor="e", fill=MUTED, font=self.small_font)
+            canvas.create_text(edge, y + 9, text=amount.note, anchor="e", fill=colors.MUTED, font=self.small_font)

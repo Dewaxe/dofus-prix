@@ -5,56 +5,53 @@ from ctypes import wintypes
 from tkinter import font, ttk
 
 from .assets import checkbox_images, register_fonts
-from .palette import (
-    BORDER, CONTROL, DIM, FOCUS, GOLD, MUTED, NEGATIVE, POSITIVE,
-    RAISED, ROW_HOVER, SUNKEN, SURFACE, TABLE_ROW, TEXT, WINE, scale,
-)
+from .palette import colors, scale
 
 
 def configure_theme(window):
-    window.configure(background=SURFACE)
+    window.configure(background=colors.SURFACE)
     register_fonts()
     family = "Open Sans SemiBold"
     font.nametofont("TkDefaultFont", root=window).configure(family=family, size=10)
     font.nametofont("TkTextFont", root=window).configure(family=family, size=10)
     style = ttk.Style(window)
     style.theme_use("clam")
-    style.configure(".", background=SURFACE, foreground=TEXT, font=(family, 10))
-    style.configure("Surface.TFrame", background=SURFACE)
-    style.configure("Inset.TFrame", background=SUNKEN)
-    style.configure("Raised.TFrame", background=RAISED)
-    style.configure("TSeparator", background=BORDER)
-    style.configure("Muted.TLabel", foreground=MUTED)
-    style.configure("Surface.TLabel", background=SURFACE)
-    style.configure("SurfaceMuted.TLabel", background=SURFACE, foreground=MUTED)
-    style.configure("InsetMuted.TLabel", background=SUNKEN, foreground=MUTED)
-    style.configure("ModalTitle.TLabel", background=WINE, foreground=TEXT, font=("Montserrat ExtraBold", -21))
-    style.configure("DialogTitle.TLabel", background=RAISED, font=(family, 13))
-    style.configure("Heading.TLabel", background=SURFACE, font=(family, 18))
-    style.configure("Section.TLabel", background=SURFACE, font=(family, 11))
-    style.configure("EmptyHeading.TLabel", background=SURFACE, font=(family, 15))
-    style.configure("AmountLabel.TLabel", background=RAISED, foreground=MUTED, font=(family, 9))
-    style.configure("Amount.TLabel", background=RAISED, foreground=TEXT, font=(family, 16))
-    style.configure("Estimated.TLabel", background=RAISED, foreground=MUTED, font=(family, 15))
-    style.configure("Savings.TLabel", background=RAISED, foreground=TEXT, font=(family, 15))
-    style.configure("Positive.TLabel", background=RAISED, foreground=POSITIVE, font=(family, 15))
-    style.configure("Negative.TLabel", background=RAISED, foreground=NEGATIVE, font=(family, 15))
-    style.configure("Incomplete.TLabel", background=RAISED, foreground=MUTED, font=(family, 14))
-    style.configure("DetailAmount.TLabel", background=SUNKEN, foreground=MUTED, font=(family, 10))
-    style.configure("MarketAmount.TLabel", background=SUNKEN, foreground=TEXT, font=(family, 11))
-    style.configure("ItemPrice.TLabel", background=SURFACE, foreground=TEXT, font=(family, 12))
-    style.configure("ItemAverage.TLabel", background=SURFACE, foreground=MUTED, font=(family, 10))
-    style.configure("Small.TLabel", background=SURFACE, foreground=MUTED, font=(family, 9))
-    for role, background, size in (("Item", SURFACE, 12), ("Row", TABLE_ROW, 10), ("Card", RAISED, 16)):
-        style.configure(f"{role}Market.TLabel", background=background, foreground=TEXT, font=(family, size))
-        style.configure(f"{role}Estimate.TLabel", background=background, foreground=MUTED, font=(family, size))
-    style.configure("TableRow.TFrame", background=TABLE_ROW)
-    style.configure("TableRow.TLabel", background=TABLE_ROW)
-    style.configure("TableSmall.TLabel", background=TABLE_ROW, foreground=MUTED, font=(family, 9))
+    style.configure(".", background=colors.SURFACE, foreground=colors.TEXT, font=(family, 10))
+    style.configure("Surface.TFrame", background=colors.SURFACE)
+    style.configure("Inset.TFrame", background=colors.SUNKEN)
+    style.configure("Raised.TFrame", background=colors.RAISED)
+    style.configure("TSeparator", background=colors.BORDER)
+    style.configure("Muted.TLabel", foreground=colors.MUTED)
+    style.configure("Surface.TLabel", background=colors.SURFACE)
+    style.configure("SurfaceMuted.TLabel", background=colors.SURFACE, foreground=colors.MUTED)
+    style.configure("InsetMuted.TLabel", background=colors.SUNKEN, foreground=colors.MUTED)
+    style.configure("ModalTitle.TLabel", background=colors.WINE, foreground=colors.TEXT, font=("Montserrat ExtraBold", -21))
+    style.configure("DialogTitle.TLabel", background=colors.RAISED, font=(family, 13))
+    style.configure("Heading.TLabel", background=colors.SURFACE, font=(family, 18))
+    style.configure("Section.TLabel", background=colors.SURFACE, font=(family, 11))
+    style.configure("EmptyHeading.TLabel", background=colors.SURFACE, font=(family, 15))
+    style.configure("AmountLabel.TLabel", background=colors.RAISED, foreground=colors.MUTED, font=(family, 9))
+    style.configure("Amount.TLabel", background=colors.RAISED, foreground=colors.TEXT, font=(family, 16))
+    style.configure("Estimated.TLabel", background=colors.RAISED, foreground=colors.MUTED, font=(family, 15))
+    style.configure("Savings.TLabel", background=colors.RAISED, foreground=colors.TEXT, font=(family, 15))
+    style.configure("Positive.TLabel", background=colors.RAISED, foreground=colors.POSITIVE, font=(family, 15))
+    style.configure("Negative.TLabel", background=colors.RAISED, foreground=colors.NEGATIVE, font=(family, 15))
+    style.configure("Incomplete.TLabel", background=colors.RAISED, foreground=colors.MUTED, font=(family, 14))
+    style.configure("DetailAmount.TLabel", background=colors.SUNKEN, foreground=colors.MUTED, font=(family, 10))
+    style.configure("MarketAmount.TLabel", background=colors.SUNKEN, foreground=colors.TEXT, font=(family, 11))
+    style.configure("ItemPrice.TLabel", background=colors.SURFACE, foreground=colors.TEXT, font=(family, 12))
+    style.configure("ItemAverage.TLabel", background=colors.SURFACE, foreground=colors.MUTED, font=(family, 10))
+    style.configure("Small.TLabel", background=colors.SURFACE, foreground=colors.MUTED, font=(family, 9))
+    for role, background, size in (("Item", colors.SURFACE, 12), ("Row", colors.TABLE_ROW, 10), ("Card", colors.RAISED, 16)):
+        style.configure(f"{role}Market.TLabel", background=background, foreground=colors.TEXT, font=(family, size))
+        style.configure(f"{role}Estimate.TLabel", background=background, foreground=colors.MUTED, font=(family, size))
+    style.configure("TableRow.TFrame", background=colors.TABLE_ROW)
+    style.configure("TableRow.TLabel", background=colors.TABLE_ROW)
+    style.configure("TableSmall.TLabel", background=colors.TABLE_ROW, foreground=colors.MUTED, font=(family, 9))
     for role in ("TableRow.TLabel", "TableSmall.TLabel", "TableRow.TFrame", "RowMarket.TLabel", "RowEstimate.TLabel"):
-        style.map(role, background=[("user1", ROW_HOVER)])
-    style.configure("TableRow.TCheckbutton", background=TABLE_ROW)
-    style.map("TableRow.TCheckbutton", background=[("user1", ROW_HOVER), ("active", TABLE_ROW)])
+        style.map(role, background=[("user1", colors.ROW_HOVER)])
+    style.configure("TableRow.TCheckbutton", background=colors.TABLE_ROW)
+    style.map("TableRow.TCheckbutton", background=[("user1", colors.ROW_HOVER), ("active", colors.TABLE_ROW)])
     if "PrifusCheck.indicator" not in style.element_names():
         window.checkbox_images = checkbox_images(window)
         unchecked, checked, disabled, disabled_checked, focused, focused_checked = window.checkbox_images
@@ -65,6 +62,10 @@ def configure_theme(window):
         )
         style.element_create("PrifusPointerCheck.indicator", "image", unchecked, *disabled_images,
                              ("selected", checked))
+    else:
+        # Tk keeps the image names registered with the indicator elements.
+        for target, source in zip(window.checkbox_images, checkbox_images(window)):
+            window.tk.call(target, "copy", source, "-compositingrule", "set")
     for name, indicator in (("TableRow.TCheckbutton", "PrifusCheck.indicator"),
                             ("Pointer.TableRow.TCheckbutton", "PrifusPointerCheck.indicator")):
         style.layout(name, [
@@ -75,29 +76,29 @@ def configure_theme(window):
 
     selection = "SystemHighlight" if sys.platform == "win32" else "#0078D7"
     style.configure(
-        "TEntry", selectbackground=selection, selectforeground=TEXT, background=SUNKEN, fieldbackground=SUNKEN, foreground=TEXT, bordercolor=BORDER,
-        lightcolor=SUNKEN, darkcolor=SUNKEN, insertcolor=TEXT, padding=(8, 5),
+        "TEntry", selectbackground=selection, selectforeground=colors.TEXT, background=colors.SUNKEN, fieldbackground=colors.SUNKEN, foreground=colors.TEXT, bordercolor=colors.BORDER,
+        lightcolor=colors.SUNKEN, darkcolor=colors.SUNKEN, insertcolor=colors.TEXT, padding=(8, 5),
     )
-    style.map("TEntry", bordercolor=[("focus", FOCUS), ("active", scale(BORDER, 1.2))])
+    style.map("TEntry", bordercolor=[("focus", colors.FOCUS), ("active", scale(colors.BORDER, 1.2))])
     style.configure(
-        "TCombobox", background=CONTROL, fieldbackground=CONTROL, foreground=TEXT, bordercolor=BORDER,
-        lightcolor=CONTROL, darkcolor=CONTROL, arrowcolor=MUTED, selectbackground=selection,
-        selectforeground=TEXT, insertcolor=TEXT, padding=(8, 5),
+        "TCombobox", background=colors.CONTROL, fieldbackground=colors.CONTROL, foreground=colors.TEXT, bordercolor=colors.BORDER,
+        lightcolor=colors.CONTROL, darkcolor=colors.CONTROL, arrowcolor=colors.MUTED, selectbackground=selection,
+        selectforeground=colors.TEXT, insertcolor=colors.TEXT, padding=(8, 5),
     )
     style.map(
         "TCombobox",
-        background=[("disabled", SURFACE), ("pressed", scale(CONTROL, 1.4)), ("active", scale(CONTROL, 1.2))],
-        fieldbackground=[("disabled", SURFACE), ("focus", SUNKEN), ("readonly", CONTROL)],
-        bordercolor=[("focus", GOLD), ("active", scale(BORDER, 1.2))],
-        foreground=[("disabled", DIM)],
+        background=[("disabled", colors.SURFACE), ("pressed", scale(colors.CONTROL, 1.4)), ("active", scale(colors.CONTROL, 1.2))],
+        fieldbackground=[("disabled", colors.SURFACE), ("focus", colors.SUNKEN), ("readonly", colors.CONTROL)],
+        bordercolor=[("focus", colors.GOLD), ("active", scale(colors.BORDER, 1.2))],
+        foreground=[("disabled", colors.DIM)],
     )
-    window.option_add("*TCombobox*Listbox.background", SUNKEN)
-    window.option_add("*TCombobox*Listbox.foreground", TEXT)
+    window.option_add("*TCombobox*Listbox.background", colors.SUNKEN)
+    window.option_add("*TCombobox*Listbox.foreground", colors.TEXT)
     window.option_add("*TCombobox*Listbox.selectBackground", selection)
-    window.option_add("*TCombobox*Listbox.selectForeground", TEXT)
+    window.option_add("*TCombobox*Listbox.selectForeground", colors.TEXT)
     window.option_add("*TCombobox*Listbox.font", (family, 10))
-    window.option_add("*TCombobox*Listbox.highlightColor", BORDER)
-    window.option_add("*TCombobox*Listbox.highlightBackground", BORDER)
+    window.option_add("*TCombobox*Listbox.highlightColor", colors.BORDER)
+    window.option_add("*TCombobox*Listbox.highlightBackground", colors.BORDER)
 
 
 
@@ -117,7 +118,7 @@ def dark_caption(window):
 
 
 def dialog_shell(parent, title):
-    window = tk.Toplevel(parent, background=SURFACE)
+    window = tk.Toplevel(parent, background=colors.SURFACE)
     window.withdraw()
     window.title(title)
     window.resizable(False, False)

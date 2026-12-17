@@ -294,6 +294,10 @@ class Store:
             ) GROUP BY server_key ORDER BY server_key"""
         )]
 
+    def theme_name(self):
+        row = self.db.execute("SELECT value FROM preferences WHERE name = 'theme'").fetchone()
+        return row[0] if row else None
+
     def active_server(self):
         stored = self.db.execute("SELECT value FROM preferences WHERE name = 'server'").fetchone()
         if stored:
@@ -305,7 +309,14 @@ class Store:
         name = clean_name(name)
         if not name:
             raise ValueError("Saisissez un nom de serveur.")
+        self.save_settings(name, added)
+
+    def save_settings(self, name, added, theme=None):
         with self.db:
+            if theme is not None:
+                self.db.execute("INSERT OR REPLACE INTO preferences VALUES ('theme', ?)", (theme,))
+            if not name:
+                return
             names = [*added, name]
             self.db.executemany("INSERT OR REPLACE INTO servers VALUES (?, ?)", ((key(server), server) for server in names))
             self.db.execute("INSERT OR REPLACE INTO preferences VALUES ('server', ?)", (name,))
