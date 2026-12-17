@@ -17,7 +17,7 @@ from .chrome import (
     bind_top_resize, bind_window_drag, bind_window_rounding, remove_native_caption, restore_window_placement, set_app_id,
     window_placement,
 )
-from .controls import GameButton, InlineDialog, SearchBox, TableCheckbutton, Tabs, header_gradient
+from .controls import GameButton, InlineDialog, SearchBox, TableCheckbutton, Tabs, banner_font, banner_title, header_gradient
 from .model import (
     LOTS, UNKNOWN, Prices, Quote, Recipe, ServerHasPrices, Store, clean_name, format_amount, key, relative_date,
     total_quote,
@@ -120,11 +120,11 @@ class App:
         self.header_image = None
         self.header_background = self.header.create_image(0, 0, anchor="nw")
         self.header.create_text(14, 23, text=VERSION, font=("Open Sans SemiBold", 9), fill=colors.MUTED, anchor="w")
-        title_font = font.Font(root=self.root, family="Montserrat ExtraBold", size=-24)
+        title_font = banner_font(self.root)
         logo = self.ui_icons["prifus"]
         self.brand_width = logo.width() + 6 + title_font.measure(APP_NAME)
         self.logo_item = self.header.create_image(0, 23, image=logo, anchor="w")
-        self.title_item = self.header.create_text(0, 23, text=APP_NAME, font=title_font, fill=colors.TEXT, anchor="w")
+        self.title_items = banner_title(self.header, 0, 23, APP_NAME, title_font, anchor="w")
         self.header_title_font = title_font
         self.settings_button = GameButton(
             self.header, "", self.settings, image=self.ui_icons["parametres"], background=colors.WINE, flat=True,
@@ -145,7 +145,7 @@ class App:
         self.tabs = Tabs(self.root, pages, self.show_page)
         self.tabs.pack(fill="x")
 
-        footer = ttk.Frame(self.root, style="Surface.TFrame", padding=(16, 8))
+        footer = ttk.Frame(self.root, style="Surface.TFrame", padding=(10, 8))
         footer.pack(side="bottom", fill="x")
         self.capture_button = GameButton(
             footer, "Démarrer la lecture", self.toggle_reader, primary=True, image=self.ui_icons["lecture"],
@@ -161,7 +161,7 @@ class App:
         status.bind("<Configure>", lambda event: status.configure(wraplength=max(100, event.width)))
         tk.Frame(self.root, height=1, background=colors.BORDER).pack(side="bottom", fill="x")
 
-        page_frame = ttk.Frame(self.root, padding=(14, 11))
+        page_frame = ttk.Frame(self.root, padding=(0, 0, 0, 6))
         page_frame.pack(fill="both", expand=True)
         self.pages = {
             label: ttk.Frame(page_frame, style="Surface.TFrame")
@@ -181,7 +181,9 @@ class App:
             self.top_resize.itemconfigure(self.resize_background, image=self.header_image)
         brand_left = (width - self.brand_width) // 2
         self.header.coords(self.logo_item, brand_left, 23)
-        self.header.coords(self.title_item, brand_left + self.ui_icons["prifus"].width() + 6, 23)
+        title_x = brand_left + self.ui_icons["prifus"].width() + 6
+        for item, dx, dy in self.title_items:
+            self.header.coords(item, title_x + dx, 23 + dy)
 
         right = width - 14
         actions = self.window_actions if self.custom_header else ()
@@ -263,7 +265,7 @@ class App:
         self.favorite_tabs = Tabs(parent, ("Liste", "Ingrédients"), self.show_favorite_tab)
         self.favorite_tabs.pack(fill="x")
         self.favorite_pages = {
-            label: ttk.Frame(parent, style="Surface.TFrame", padding=(10, 8))
+            label: ttk.Frame(parent, style="Surface.TFrame", padding=(10, 0))
             for label in ("Liste", "Ingrédients")
         }
         listing = self.favorite_pages["Liste"]

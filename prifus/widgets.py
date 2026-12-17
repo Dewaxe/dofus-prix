@@ -311,7 +311,7 @@ class ScrollTable(ttk.Frame):
         super().__init__(parent, style="Inset.TFrame")
         self.headings = headings
         body_font = font.nametofont("TkDefaultFont", root=parent)
-        self.text_font = font.Font(root=parent, family=body_font.actual("family"), size=9)
+        self.text_font = font.Font(root=parent, family="Montserrat Medium", size=-14)
         self.header_height = body_font.metrics("linespace") + 16
         self.canvas = tk.Canvas(self, background=colors.SUNKEN, highlightthickness=0, height=48, yscrollincrement=1)
         self.track = TableScrollbar(self, self.canvas.yview_moveto, top=self.header_height)
@@ -363,8 +363,6 @@ class ScrollTable(ttk.Frame):
             edge = self.column_anchor(x, width, align)
             self.header.create_text(edge, self.header_height // 2, text=heading, anchor=align,
                                     fill=colors.MUTED, font=self.text_font)
-        self.header.create_line(2, self.header_height - 1, self.header.winfo_width() - 3,
-                                self.header_height - 1, fill=colors.BORDER)
 
     @staticmethod
     def column_anchor(x, width, anchor):
@@ -377,13 +375,13 @@ class ScrollTable(ttk.Frame):
     def add(self, widget, row, column, sticky="w"):
         if row not in self.backdrops:
             backdrop = tk.Canvas(self.body, background=colors.SUNKEN, highlightthickness=0, width=1, height=1)
-            backdrop.grid(row=row, column=0, columnspan=len(self.headings), sticky="nsew", padx=(1, 2), pady=(1, 4))
+            backdrop.grid(row=row, column=0, columnspan=len(self.headings), sticky="nsew", padx=(1, 2), pady=(1, 7))
             backdrop.tk.call("lower", backdrop._w)
             backdrop.bind("<Configure>", self.draw_backdrop)
             backdrop.bind("<MouseWheel>", self.wheel)
             self.backdrops[row] = backdrop
-            self.body.rowconfigure(row, minsize=46)
-        widget.grid(row=row, column=column, sticky=sticky, padx=7, pady=(5, 8))
+            self.body.rowconfigure(row, minsize=56)
+        widget.grid(row=row, column=column, sticky=sticky, padx=7, pady=(5, 11))
         widget.bind("<Configure>", lambda _: self.queue_headings(), add="+")
         widget.bind("<MouseWheel>", self.wheel, add="+")
         self.rows.append(widget)
@@ -497,7 +495,7 @@ class ViewportTable(ScrollTable):
         self.body = ttk.Frame(self.canvas, style="Inset.TFrame")
         backdrop = tk.Canvas(self.body, background=colors.SUNKEN, highlightthickness=0, width=1, height=1)
         self.backdrop = backdrop
-        backdrop.place(x=1, y=1, relwidth=1, width=-3, relheight=1, height=-5)
+        backdrop.place(x=1, y=1, relwidth=1, width=-3, relheight=1, height=-8)
         backdrop.bind("<Configure>", self.draw_backdrop)
         for widget in (self.body, backdrop):
             widget.bind("<MouseWheel>", self.wheel)
@@ -548,7 +546,7 @@ class ViewportTable(ScrollTable):
                 options = {}
                 if isinstance(cell, tk.Canvas):
                     options = {"width": width - 14, "relheight": 1, "height": -13}
-                cell.place(x=x, rely=0.5, y=-1, anchor=anchor, **options)
+                cell.place(x=x, rely=0.5, y=-3, anchor=anchor, **options)
                 edge += width
         self.queue_headings()
 
@@ -627,7 +625,6 @@ class RowList(ttk.Frame):
 
     def __init__(self, parent, columns, render, symbol, *, name_heading="Nom", open_item=None, select_item=None, stars=None, toggle=None):
         super().__init__(parent, style="Inset.TFrame")
-        self.columns = columns
         self.render = render
         self.symbol = symbol
         self.name_heading = name_heading
@@ -651,7 +648,9 @@ class RowList(ttk.Frame):
         self.price_font = font.Font(root=parent, family=family, size=10)
         self.market_font = font.Font(root=parent, family=family, size=11)
         self.small_font = font.Font(root=parent, family=family, size=9)
-        self.row_height = max(46, self.body_font.metrics("linespace") * 2 + 9)
+        self.heading_font = font.Font(root=parent, family="Montserrat Medium", size=-14)
+        self.columns = [(label, max(width, self.heading_font.measure(label) + 14)) for label, width in columns]
+        self.row_height = max(56, self.body_font.metrics("linespace") * 2 + 12)
         self.header_height = self.body_font.metrics("linespace") + 16
         self.track = TableScrollbar(self, self.scroll_to, top=self.header_height)
         self.canvas.pack(side="left", fill="both", expand=True)
@@ -802,10 +801,10 @@ class RowList(ttk.Frame):
         name_limit = edges[-1]
         for key in self.rows[start:start + self.visible_count() + 2]:
             row = self.render(key)
-            center = y + (self.row_height - 5) // 2
+            center = y + (self.row_height - 7) // 2
             active = key == self.selected
             fill = colors.ROW_HOVER if key == self.hover else colors.TABLE_ROW
-            rounded_box(canvas, 1, y + 1, width - 2, y + self.row_height - 5, fill=fill, outline=colors.GOLD if active else "")
+            rounded_box(canvas, 1, y + 1, width - 2, y + self.row_height - 7, fill=fill, outline=colors.GOLD if active else "")
             if row.icon:
                 canvas.create_image(24, center, image=row.icon)
             fore = colors.TEXT
@@ -814,7 +813,7 @@ class RowList(ttk.Frame):
             for value, edge, left in zip(row.cells, reversed(edges[:-1]), reversed(edges[1:])):
                 if isinstance(value, Amount):
                     self.draw_amount(value, edge, center)
-                    self.price_regions.append((left, edge, y, y + self.row_height - 5, value.date, True))
+                    self.price_regions.append((left, edge, y, y + self.row_height - 7, value.date, True))
                 elif isinstance(value, bool):
                     x = edge - 17
                     self.star_centers[key] = (x, center)
@@ -832,11 +831,10 @@ class RowList(ttk.Frame):
             y += self.row_height
 
         canvas.create_rectangle(0, 0, width, self.header_height, fill=colors.SUNKEN, outline="")
-        canvas.create_text(13, self.header_height // 2, text=self.name_heading, anchor="w",
-                           fill=colors.MUTED, font=self.small_font)
+        canvas.create_text(47, self.header_height // 2, text=self.name_heading, anchor="w",
+                           fill=colors.MUTED, font=self.heading_font)
         for (label, _), edge in zip(self.columns, reversed(edges[:-1])):
-            canvas.create_text(edge, self.header_height // 2, text=label, anchor="e", fill=colors.MUTED, font=self.small_font)
-        canvas.create_line(2, self.header_height - 1, width - 3, self.header_height - 1, fill=colors.BORDER)
+            canvas.create_text(edge, self.header_height // 2, text=label, anchor="e", fill=colors.MUTED, font=self.heading_font)
         total = max(1, len(self.rows) * self.row_height)
         self.track.set(self.offset / total, min(1, (self.offset + self.viewport()) / total))
         self.draw_tooltip()

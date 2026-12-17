@@ -6,6 +6,18 @@ from .assets import corner_coverages, rgba_image, rounded_image
 from .palette import colors, blend, channels, scale
 
 
+def banner_font(parent):
+    return font.Font(root=parent, family="Montserrat ExtraBold", size=-22)
+
+
+def banner_title(canvas, x, y, title, typeface, anchor="center"):
+    layers = []
+    for dx, dy, color in ((1, 1, "#301c20"), (0, 1, "#301c20"), (0, 0, "#ffffff")):
+        item = canvas.create_text(x + dx, y + dy, text=title, font=typeface, fill=color, anchor=anchor)
+        layers.append((item, dx, dy))
+    return layers
+
+
 def header_gradient(master, width, height):
     def row(stops):
         pixels = []
@@ -426,7 +438,7 @@ class DialogHeader(tk.Canvas):
     def __init__(self, parent, title, *, radius=0):
         self.radius = radius
         self.title = title
-        self.typeface = font.Font(root=parent, family="Montserrat ExtraBold", size=-21)
+        self.typeface = banner_font(parent)
         super().__init__(parent, width=self.typeface.measure(title) + 32, height=46,
                          background=colors.WINE, borderwidth=0, highlightthickness=0)
         self.bind("<Configure>", self.draw)
@@ -438,7 +450,7 @@ class DialogHeader(tk.Canvas):
         self.delete("all")
         self.gradient = header_gradient(self, width, height)
         self.create_image(0, 0, image=self.gradient, anchor="nw")
-        self.create_text(width / 2, height / 2, text=self.title, font=self.typeface, fill=colors.TEXT)
+        banner_title(self, width / 2, height / 2, self.title, self.typeface)
         if self.radius:
             # Clip only the top corners, keeping the gradient visible beneath the mask.
             mask = rounded_image(self, width, height, self.radius, colors.SUNKEN, cutout=True)

@@ -34,7 +34,13 @@ class ViewportTableTest(unittest.TestCase):
         with patch.object(App, "run_job"), patch.object(App, "configure_window_header"), patch("prifus.app.Thread"):
             with patch.object(App, "apply_icons"), patch.object(App, "refresh_relative_dates"):
                 app = App(root, store, Path("."))
-            root.geometry("620x640+10000+10000")
+            app.show_page("Favoris")
+            for width in (960, 620):
+                root.geometry(f"{width}x640+10000+10000")
+                root.update()
+                self.assertEqual(app.tabs.winfo_height(), app.favorite_tabs.winfo_height())
+                self.assertEqual(app.tabs.winfo_rooty() + app.tabs.winfo_height(), app.favorite_tabs.winfo_rooty())
+                self.assertEqual(app.favorite_list.winfo_width(), root.winfo_width() - 20)
             root.update()
             app.show_page("Catalogue")
             for name in THEMES:
