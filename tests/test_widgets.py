@@ -230,6 +230,8 @@ class ViewportTableTest(unittest.TestCase):
     @unittest.skipUnless(sys.platform == "win32", "Windows app")
     def test_item_star_fits_beside_short_and_wrapped_names(self):
         from prifus.app import App
+        from prifus.assets import favorite_stars
+        from prifus.palette import colors, channels
         from prifus.theme import configure_theme
 
         root = self.create_root(580, 400)
@@ -241,6 +243,11 @@ class ViewportTableTest(unittest.TestCase):
         app.comparison.pack(fill="both", expand=True)
         app.item_market.configure(text="12 345 678")
         button = app.favorite_button
+        size = button.stars[0].width() - 8
+        for icon, reference in zip(button.stars, favorite_stars(root, size)):
+            center = size // 2
+            self.assertEqual(icon.get(center + 4, center + 4), reference.get(center, center))
+            self.assertGreater(sum(icon.get(center + 4, 2)), sum(channels(colors.SURFACE)))
         title = button.master.winfo_children()[0]
         for name in ("Cape", "Amulette de la grande aventure aux confins du monde des Douze", "Anneau"):
             app.title.set(name)

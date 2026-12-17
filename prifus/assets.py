@@ -173,12 +173,14 @@ def favorite_stars(master, size=22, *, detail=False):
             alpha = face + shadow * opacity
             rows.extend(round(channel * face / alpha) if alpha else 0 for channel in color)
             rows.append(round(255 * alpha / 16))
-        return rgba_image(master, size, size, rows)
-
-    if detail:
-        return (render(channels(blend(colors.SURFACE, colors.TEXT, .45)), .12),
-                render(channels(blend(colors.SURFACE, colors.TEXT, .75)), .18),
-                render(channels(colors.GOLD), .35))
+        image = rgba_image(master, size, size, rows)
+        if not detail:
+            return image
+        diameter = size + 8
+        background = rounded_image(master, diameter, diameter, diameter // 2,
+                                   blend(colors.SURFACE, colors.TEXT, .36))
+        background.tk.call(str(background), 'copy', str(image), '-to', 4, 4)
+        return background
 
     return (render(channels(colors.SUNKEN), .12), render(channels(scale(colors.SUNKEN, 1.2)), .18),
             render(channels(colors.GOLD), .35))
