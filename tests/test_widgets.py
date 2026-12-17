@@ -17,6 +17,26 @@ class ViewportTableTest(unittest.TestCase):
         root.geometry(f"{width}x{height}+10000+10000")
         return root
 
+    def check_rounded_window(self, host):
+        import ctypes
+        from ctypes import wintypes
+        from prifus.chrome import window_handle, window_rect
+
+        handle = window_handle(host)
+        rect = window_rect(handle)
+        width, height = rect.right - rect.left, rect.bottom - rect.top
+        gdi = ctypes.windll.gdi32
+        gdi.CreateRectRgn.restype = wintypes.HRGN
+        region = wintypes.HRGN(gdi.CreateRectRgn(0, 0, 0, 0))
+        try:
+            self.assertTrue(ctypes.windll.user32.GetWindowRgn(wintypes.HWND(handle), region))
+            self.assertTrue(gdi.PtInRegion(region, width // 2, height // 2))
+            for x in (0, width - 1):
+                for y in (0, height - 1):
+                    self.assertFalse(gdi.PtInRegion(region, x, y))
+        finally:
+            gdi.DeleteObject(region)
+
     def test_sheet_prices_selection_and_lots(self):
         from pathlib import Path
         from unittest.mock import patch
@@ -54,6 +74,8 @@ class ViewportTableTest(unittest.TestCase):
                 host = panel.winfo_toplevel()
                 self.assertTrue(app.lot_frame.winfo_viewable())
                 self.assertGreater(panel.winfo_width(), 300)
+                if sys.platform == "win32":
+                    self.check_rounded_window(host)
                 self.assertTrue(host.tk.call("wm", "stackorder", host.master, "isabove", root))
                 for window in (root, host.master):
                     self.assertTrue(host.tk.call("wm", "stackorder", host, "isabove", window))

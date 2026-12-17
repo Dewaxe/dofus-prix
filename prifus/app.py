@@ -740,6 +740,8 @@ class App:
         shade.deiconify()
         host.deiconify()
         dialog.open(close)
+        if sys.platform == "win32":
+            host.after_idle(lambda: bind_window_rounding(host, radius=dialog.header.radius))
         host.lift()
         host.after_idle(host.lift)
 
