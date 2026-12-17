@@ -428,10 +428,8 @@ class ScrollTable(ttk.Frame):
             return
         self.heading_geometry = geometry
         self.header.delete("all")
-        for column, (heading, (x, width)) in enumerate(zip(self.headings, columns)):
-            align = "w" if column < 2 else "e" if heading in {"Requis", "Prix", "Prix du craft"} else "center"
-            edge = self.column_anchor(x, width, align)
-            self.header.create_text(edge, self.header_height // 2, text=heading, anchor=align,
+        for heading, (x, width) in zip(self.headings, columns):
+            self.header.create_text(x + width // 2, self.header_height // 2, text=heading,
                                     fill=colors.MUTED, font=self.text_font)
 
     @staticmethod
@@ -902,10 +900,10 @@ class RowList(ttk.Frame):
             y += self.row_height
 
         canvas.create_rectangle(0, 0, width, self.header_height, fill=colors.SURFACE, outline="")
-        canvas.create_text(47, self.header_height // 2, text=self.name_heading, anchor="w",
+        canvas.create_text((47 + name_limit) // 2, self.header_height // 2, text=self.name_heading,
                            fill=colors.MUTED, font=self.heading_font)
-        for (label, _), edge in zip(self.columns, reversed(edges[:-1])):
-            canvas.create_text(edge, self.header_height // 2, text=label, anchor="e", fill=colors.MUTED, font=self.heading_font)
+        for (label, span), edge in zip(self.columns, reversed(edges[:-1])):
+            canvas.create_text(edge - span // 2, self.header_height // 2, text=label, fill=colors.MUTED, font=self.heading_font)
         total = max(1, len(self.rows) * self.row_height)
         self.track.set(self.offset / total, min(1, (self.offset + self.viewport()) / total))
         self.draw_tooltip()

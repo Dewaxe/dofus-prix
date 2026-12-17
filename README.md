@@ -1,6 +1,6 @@
 # Prifus
 
-Prifus 0.11 est une application Windows pour comparer le prix d’achat d’un objet dans Dofus 3 avec le coût de sa fabrication.
+Prifus 0.11.01 est une application Windows pour comparer le prix d’achat d’un objet dans Dofus 3 avec le coût de sa fabrication.
 
 ## Choix du thème
 
@@ -10,9 +10,9 @@ Dans **Paramètres → Choix du thème**, survolez un cercle pour lire son nom. 
 
 Le **Prix** affiche en blanc le coût calculé à partir des offres en hôtel de vente (HDV) relevées sur le serveur sélectionné. Quand aucune offre n'est connue, le prix moyen relevé dans le jeu apparaît en gris s'il est disponible. Survolez un prix pour voir l'âge de son dernier relevé. Pour un total, l'âge correspond au relevé le plus récent parmi les prix utilisés.
 
-Le calcul achète la quantité requise lorsqu'une combinaison de lots le permet. Si un surplus est nécessaire, il choisit la plus petite quantité possible. À quantité égale, il retient la combinaison la moins chère. Sur la fiche, cochez **Afficher les meilleurs prix** pour calculer chaque ingrédient au tarif unitaire le plus bas, arrondi au kama supérieur après multiplication par la quantité. Ce calcul suppose la revente du surplus au même tarif, hors taxes. Il modifie le craft, le restant et l’économie. Le prix HDV de l’objet et les favoris conservent le coût d’achat réel des lots.
+Le calcul achète la quantité requise lorsqu'une combinaison de lots le permet. Si un surplus est nécessaire, il choisit la plus petite quantité possible. À quantité égale, il retient la combinaison la moins chère. Sur la fiche, cochez **Afficher les meilleurs prix** pour calculer chaque ingrédient au tarif unitaire le plus bas, arrondi au kama supérieur après multiplication par la quantité. Ce calcul suppose la revente du surplus au même tarif, hors taxes. Il modifie le craft, le restant et l’économie. Dans les favoris, les onglets **Liste** et **Ingrédients** partagent une coche indépendante de celle de la fiche. Le prix HDV des objets conserve le coût d’achat réel des lots.
 
-Cliquez sur **Voir les prix** pour consulter les lots de l’objet ou double-cliquez sur une ligne d’ingrédient pour consulter ses lots.
+Cliquez sur **Voir les prix** pour consulter les lots de l’objet ou double-cliquez sur une ligne d’ingrédient de la fiche ou des favoris pour consulter ses lots. Cliquez à l’extérieur pour fermer le détail.
 
 Le **Prix du craft** couvre la recette complète. Le **Prix du craft restant** déduit le stock saisi dans la colonne **Possédé**. Cochez **Tout** pour renseigner directement la quantité requise. L'économie compare le prix d'achat au prix du craft complet. Le total est marqué **Incomplet** dès qu'un prix nécessaire est inconnu.
 

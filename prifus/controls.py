@@ -537,7 +537,7 @@ class InlineDialog(tk.Frame):
     def close(self):
         for sequence, command in self.bindings.items():
             self.unbind_class(self.tag, sequence)
-            self.root.deletecommand(command)
+            self._root().deletecommand(command)
         self.destroy()
         if self.previous_grab and self.previous_grab.winfo_exists():
             self.previous_grab.grab_set()

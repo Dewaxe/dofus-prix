@@ -49,6 +49,26 @@ class ViewportTableTest(unittest.TestCase):
                 root.update()
             self.assertEqual(app.selected_part, ("Bois", None))
             self.assertIsInstance(root.grab_current(), InlineDialog)
+            root.grab_current().event_generate("<Button-1>", x=-10, y=15)
+            root.update()
+            self.assertIsNone(root.grab_current())
+            app.favorites = {1: ("Arc", False)}
+            app.show_page("Favoris")
+            root.update()
+            self.assertEqual(app.favorite_craft_total.displayed_amount[0], 101)
+            app.favorite_best.set(True)
+            app.refresh_favorites()
+            root.update()
+            self.assertEqual(app.favorite_craft_total.displayed_amount[0], 31)
+            app.show_favorite_tab("Ingrédients")
+            root.update()
+            self.assertEqual(app.favorite_recipe_remaining.displayed_amount[0], 21)
+            cell = app.favorite_recipe_list.slots[0].controls.price
+            for _ in range(2):
+                cell.event_generate("<ButtonPress-1>")
+                cell.event_generate("<ButtonRelease-1>")
+                root.update()
+            self.assertIsInstance(root.grab_current(), InlineDialog)
             root.grab_current().dismiss()
 
     def test_settings_apply_all_themes_without_a_server(self):
@@ -429,14 +449,11 @@ class ViewportTableTest(unittest.TestCase):
 
         def verify_columns():
             headers = table.header.find_all()
-            for slot in table.slots[:len(table.indices)]:
-                for column, cell in enumerate(slot.cells[1:], 1):
-                    edge = cell.winfo_x()
-                    if column in (2, 3):
-                        edge += cell.winfo_width()
-                    elif column == 4:
-                        edge += cell.winfo_width() / 2
-                    self.assertAlmostEqual(edge, table.header.coords(headers[column])[0], delta=1)
+            left = 0
+            for header, width in zip(headers, table.widths(), strict=True):
+                self.assertAlmostEqual(left + width / 2, table.header.coords(header)[0], delta=1)
+                self.assertEqual(table.header.itemcget(header, "anchor"), "center")
+                left += width
 
         verify_columns()
         table.track.move(1)
