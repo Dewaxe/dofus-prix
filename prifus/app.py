@@ -354,7 +354,7 @@ class App:
         title.pack(side="left")
         title_font = font.Font(root=heading, font=ttk.Style(heading).lookup("Heading.TLabel", "font"))
         size = title_font.metrics("ascent")
-        self.favorite_button = FavoriteButton(title_row, favorite_stars(heading, size), self.toggle_favorite)
+        self.favorite_button = FavoriteButton(title_row, favorite_stars(heading, size, detail=True), self.toggle_favorite)
         self.favorite_button.pack(side="left", padx=(6, 0))
         reserved = self.favorite_button.winfo_reqwidth() + 10
         title_row.bind("<Configure>", lambda event: title.configure(wraplength=max(1, event.width - reserved)))

@@ -127,7 +127,7 @@ def round_icon(image, radius=4):
     return image
 
 
-def favorite_stars(master, size=22):
+def favorite_stars(master, size=22, *, detail=False):
     # Round the five tips by expanding the inset polygon with a circular brush.
     # Work in the same coordinates for both the catalogue and the item heading.
     points = [(11, 3), (13.3, 8), (18.5, 8), (14.6, 12), (15.5, 17),
@@ -174,6 +174,11 @@ def favorite_stars(master, size=22):
             rows.extend(round(channel * face / alpha) if alpha else 0 for channel in color)
             rows.append(round(255 * alpha / 16))
         return rgba_image(master, size, size, rows)
+
+    if detail:
+        return (render(channels(blend(colors.SURFACE, colors.TEXT, .45)), .12),
+                render(channels(blend(colors.SURFACE, colors.TEXT, .75)), .18),
+                render(channels(colors.GOLD), .35))
 
     return (render(channels(colors.SUNKEN), .12), render(channels(scale(colors.SUNKEN, 1.2)), .18),
             render(channels(colors.GOLD), .35))
