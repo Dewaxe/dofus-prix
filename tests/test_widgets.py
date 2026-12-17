@@ -17,6 +17,40 @@ class ViewportTableTest(unittest.TestCase):
         root.geometry(f"{width}x{height}+10000+10000")
         return root
 
+    def test_sheet_prices_selection_and_lots(self):
+        from pathlib import Path
+        from unittest.mock import patch
+        from prifus.app import App, Store, Prices
+        from prifus.controls import InlineDialog
+
+        root = self.create_root(620, 640)
+        store = Store(Path(":memory:"))
+        self.addCleanup(store.close)
+        with patch.object(App, "run_job"), patch.object(App, "configure_window_header"), patch("prifus.app.Thread"):
+            with patch.object(App, "apply_icons"), patch.object(App, "refresh_relative_dates"):
+                app = App(root, store, Path("."))
+            app.server.set("A")
+            date = "2026-12-10T10:00:00+00:00"
+            app.recipe_for = lambda *_: (1, [("Bois", None, 3)])
+            app.prices = {"bois": Prices(offers={10: (101, date)}), "arc": Prices(average=120, average_at=date)}
+            app.stock["bois"] = 1
+            app.open_item("Arc", None)
+            root.update()
+            self.assertEqual(app.item_market.hint.caption, "Prix moyen")
+            self.assertEqual([x.displayed_amount[0] for x in app.cost_labels], [101, 101, 19])
+            app.best_check.invoke()
+            root.update()
+            self.assertEqual([x.displayed_amount[0] for x in app.cost_labels], [31, 21, 89])
+            row = app.table.entries[0]
+            self.assertEqual(row.price.displayed_amount[0], 21)
+            for _ in range(2):
+                row.price.event_generate("<ButtonPress-1>")
+                row.price.event_generate("<ButtonRelease-1>")
+                root.update()
+            self.assertEqual(app.selected_part, ("Bois", None))
+            self.assertIsInstance(root.grab_current(), InlineDialog)
+            root.grab_current().dismiss()
+
     def test_settings_apply_all_themes_without_a_server(self):
         from pathlib import Path
         from unittest.mock import patch

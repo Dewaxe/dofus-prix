@@ -25,7 +25,7 @@ from .model import (
 from .scan import combine_readings, reading_parts, scan_frame
 from .palette import colors
 from .theme import configure_theme, dark_caption, dialog_shell, show_dialog
-from .widgets import ThemePicker, Amount, ItemHeading, MoneyLabel, Row, RowList, RowTitle, ScrollTable, ViewportTable
+from .widgets import ReadingHint, ThemePicker, Amount, ItemHeading, MoneyLabel, Row, RowList, RowTitle, ScrollTable, ViewportTable
 from .windows import game_windows, watch
 
 
@@ -151,10 +151,10 @@ class App:
             icon_offset=2, padding=24,
         )
         self.capture_button.set_enabled(False)
-        self.capture_button.pack(side="right")
         ttk.Label(footer, textvariable=self.server_caption, style="SurfaceMuted.TLabel").pack(
-            side="left", padx=(0, 12),
+            side="right", padx=(12, 0),
         )
+        self.capture_button.pack(side="right")
         status = ttk.Label(footer, textvariable=self.status, style="Small.TLabel", wraplength=430, justify="left")
         status.pack(side="left", fill="x", expand=True)
         status.bind("<Configure>", lambda event: status.configure(wraplength=max(100, event.width)))
@@ -269,7 +269,7 @@ class App:
         }
         listing = self.favorite_pages["Liste"]
         self.favorite_list = ViewportTable(
-            listing, ("", "Objet", "Prix", "Prix du craft", "Exclure"),
+            listing, ("", "Nom", "Prix", "Prix du craft", "Exclure"),
             self.build_favorite_row, self.render_favorite_row,
         )
         self.favorite_list.pack(fill="both", expand=True)
@@ -336,20 +336,29 @@ class App:
         self.item_lot_label.pack(anchor="e")
         self.heading.pack(side="left", fill="both", expand=True)
 
-        self.cost_cards = ttk.Frame(self.comparison, style="Surface.TFrame", padding=(12, 8, 12, 8))
-        self.cost_cards.grid(row=1, column=0, sticky="ew")
-        self.cost_labels = [
-            self.build_cost_card(self.cost_cards, label, column)
-            for column, label in enumerate(("Prix du craft", "Prix du craft restant", "Économie"))
-        ]
+        self.cost_cards = ttk.Frame(prices, style="Surface.TFrame")
+        self.cost_labels = [MoneyLabel(self.cost_cards, self.currency) for _ in range(3)]
+        for label in self.cost_labels:
+            label.pack(anchor="e")
+        actions = ttk.Frame(self.comparison, style="Surface.TFrame")
+        actions.grid(row=1, column=0, sticky="ew", padx=12, pady=8)
+        self.best = tk.BooleanVar(parent)
+        self.best_check = TableCheckbutton(actions, variable=self.best,
+                                           command=lambda: self.display(self.name, self.item_id))
+        self.best_check.pack(side="left")
+        caption = ttk.Label(actions, text="Afficher les meilleurs prix", style="SurfaceMuted.TLabel", cursor="hand2")
+        caption.pack(side="left", padx=5)
+        caption.bind("<Button-1>", lambda _: self.best_check.invoke())
+        for widget in (caption, self.best_check):
+            widget.hint = ReadingHint(widget, show_date=False)
+            widget.hint.text = "Prix avec achat des meilleurs lots et revente du surplus"
+        GameButton(actions, "Voir les prix", lambda: self.open_prices((self.name, self.item_id))).pack(side="right")
         self.comparison.rowconfigure(2, weight=1)
         self.table = self.build_ingredient_table(self.comparison)
         self.table.grid(row=2, column=0, sticky="nsew", padx=12)
-        self.detail_offers = ttk.Frame(self.comparison, style="Inset.TFrame", padding=(10, 6))
-        self.detail_offers.grid(row=3, column=0, sticky="ew", padx=12, pady=8)
 
     def build_ingredient_table(self, parent, *, favorite=False):
-        headings = ("", "Ingrédient", "Requis", "Possédé", "Tout", "Prix")
+        headings = ("", "Nom", "Requis", "Possédé", "Tout", "Prix")
         if favorite:
             table = ViewportTable(parent, headings, self.build_ingredient_row, self.render_ingredient_row)
         else:
@@ -390,9 +399,13 @@ class App:
             self.refresh_catalog_view()
         self.refresh_favorites()
 
+    def update_server_caption(self):
+        version = f" · {self.catalog.version}" if self.catalog else ""
+        self.server_caption.set((self.server.get() or UNKNOWN) + version)
+
     def server_changed(self, *_):
         server = self.server.get()
-        self.server_caption.set(server or UNKNOWN)
+        self.update_server_caption()
         self.status.set("" if server else "Sélectionnez un serveur dans les paramètres.")
         self.stock = self.store.inventory(server)
         self.favorites = self.store.favorites(server)
@@ -496,17 +509,17 @@ class App:
         recipe = self.recipe_for(name, item_id, item)
         parts = recipe[1] if recipe else ()
         output, price, full = self.item_costs(name, item_id, item)
-        self.show_quote(self.item_market, price, "Item", prefix="Prix : ")
+        self.show_quote(self.item_market, price, "Item", prefix="HDV : ")
         self.item_lot.set(lot_note(price, output) or (f"Pour {output} objets" if output > 1 else ""))
         self.ingredient_parts = parts
         self.update_ingredient_table(self.table, parts)
         if recipe is False:
             caption = ""
-            self.cost_cards.grid_remove()
+            self.cost_cards.pack_forget()
         else:
             count = len(parts)
             caption = "Recette indisponible" if recipe is None else f"{count} ingrédient" + ("s" if count != 1 else "")
-            self.cost_cards.grid()
+            self.cost_cards.pack(anchor="e", before=self.item_lot_label)
             self.update_craft_totals(price, full, recipe)
         self.heading.show(name, " · ".join(metadata), caption)
         if parts:
@@ -518,22 +531,25 @@ class App:
             self.selected_part = next(((part, part_id) for part, part_id, _ in parts if part_id == highlight), None)
         if self.selected_part not in {(part, part_id) for part, part_id, _ in parts}:
             self.selected_part = None
-        self.show_details(self.detail_offers, self.get_prices(*(self.selected_part or (name, item_id))), self.selected_part)
+        self.paint_ingredients()
 
     def update_craft_totals(self, price, full, recipe):
-        remaining = self.ingredients_cost(self.ingredient_parts, remaining=True) if recipe else Quote()
-        for label, quote in zip(self.cost_labels, (full, remaining)):
-            self.show_quote(label, quote, "Card", empty="Incomplet")
+        best = self.best.get()
+        if recipe and best:
+            full = self.ingredients_cost(self.ingredient_parts, best=True)
+        remaining = self.ingredients_cost(self.ingredient_parts, remaining=True, best=best) if recipe else Quote()
+        for label, quote, prefix in zip(self.cost_labels, (full, remaining), ("Craft : ", "Restant : ")):
+            self.show_quote(label, quote, "Item", empty="Incomplet", prefix=prefix)
         savings = self.cost_labels[2]
         dates = [date for date in (price.date, full.date) if date]
         value = price.value - full.value if price.value is not None and full.value is not None else None
         style = "Positive" if value and value > 0 else "Negative" if value else "Savings"
         savings.configure(style=f"{style}.TLabel")
-        savings.show(value, signed=True, date=max(dates, default=None))
+        savings.show(value, signed=True, date=max(dates, default=None), prefix="Économie : ", empty="Économie : Incomplet")
 
-    def ingredients_cost(self, parts, *, remaining=False):
+    def ingredients_cost(self, parts, *, remaining=False, best=False):
         return total_quote(
-            self.get_prices(name, item_id).quote(self.remaining(name, item_id, count) if remaining else count)
+            self.get_prices(name, item_id).quote(self.remaining(name, item_id, count) if remaining else count, best=best)
             for name, item_id, count in parts
         )
 
@@ -542,6 +558,7 @@ class App:
 
     def show_quote(self, label, quote, style, *, empty=UNKNOWN, prefix=""):
         suffix = "Market" if quote.market and quote.value is not None else "Estimate"
+        label.hint.caption = "Prix moyen" if not quote.market and quote.value is not None and quote.date else ""
         label.show(quote.value, empty=f"{prefix}{empty}", prefix=prefix, date=quote.date,
                    style=f"{style}{suffix}.TLabel")
 
@@ -552,9 +569,6 @@ class App:
         title = (RowTitle(table.body, table.title_font, 200) if viewport else
                  ttk.Label(table.body, style="TableRow.TLabel", wraplength=200, cursor="hand2"))
         entry.title = table.add(title, row, 1)
-        for widget in (entry.icon, entry.title):
-            widget.bind("<Button-1>", lambda _: table.select_part(entry.part[:2])
-                        if entry.server == self.server.get() and entry.part else None)
         entry.required = table.add(ttk.Label(table.body, style="TableSmall.TLabel"), row, 2, "e")
         entry.owned = tk.StringVar(table)
         entry.check = tk.BooleanVar(table)
@@ -569,17 +583,10 @@ class App:
         if viewport:
             entry.price = table.add_price(self.currency, row, 5)
         else:
-            prices = table.add(ttk.Frame(table.body, style="TableRow.TFrame"), row, 5, "e")
-            entry.price = MoneyLabel(prices, self.currency)
-            entry.price.pack(anchor="e")
-            entry.bulk = MoneyLabel(prices, self.currency, hint_caption="Meilleur prix", style="TableSmall.TLabel")
-            for widget in (entry.price, entry.bulk):
-                widget.bind("<MouseWheel>", table.wheel)
+            entry.price = table.add(MoneyLabel(table.body, self.currency), row, 5, "e")
 
         entry.backdrop = table.backdrop if viewport else table.backdrops[row]
         cells = [entry.icon, entry.title, entry.required, entry.checkbox, entry.price]
-        if not viewport:
-            cells.extend((prices, entry.bulk))
 
         def hover(event):
             active = event.type == tk.EventType.Enter
@@ -594,6 +601,10 @@ class App:
 
         for cell in (*cells, entry.field, entry.backdrop):
             cell.bind("<Enter>", hover, add="+")
+            cell.bind("<Button-1>", lambda _: table.select_part(entry.part[:2])
+                      if entry.server == self.server.get() and entry.part else None, add="+")
+            if not viewport and cell not in (entry.field, entry.checkbox):
+                cell.bind("<Double-Button-1>", lambda _: self.open_prices(entry.part[:2]))
             cell.bind("<Leave>", hover, add="+")
 
         def stock_changed(*_):
@@ -636,7 +647,8 @@ class App:
                 entry.owned.set(str(quantity))
             finally:
                 entry.updating = False
-        state = image, quantity, bool(server), prices, count
+        best = not isinstance(table, ViewportTable) and self.best.get()
+        state = image, quantity, bool(server), prices, count, best
         if entry.state == state:
             return
         previous = entry.state
@@ -649,18 +661,11 @@ class App:
             entry.checkbox.configure(state=enabled)
         entry.check.set(quantity >= count)
         needed = max(0, count - quantity)
-        quote = prices.quote(needed)
-        alternative = prices.bulk_price(needed, quote)
+        quote = prices.quote(needed, best=best)
         if isinstance(table, ViewportTable):
-            bulk = self.to_amount(alternative) if alternative.value is not None else None
-            entry.price.show(self.to_amount(quote), bulk)
-            return
-        self.show_quote(entry.price, quote, "Row")
-        if alternative.value is None:
-            entry.bulk.pack_forget()
+            entry.price.show(self.to_amount(quote))
         else:
-            entry.bulk.show(alternative.value, date=alternative.date)
-            entry.bulk.pack(anchor="e")
+            self.show_quote(entry.price, quote, "Row")
 
     def update_ingredient_table(self, table, parts):
         if table.parts != parts:
@@ -684,9 +689,20 @@ class App:
 
     def select_ingredient(self, part):
         self.selected_part = None if self.selected_part == part else part
-        self.show_details(
-            self.detail_offers, self.get_prices(*(self.selected_part or (self.name, self.item_id))), self.selected_part,
-        )
+        self.paint_ingredients()
+
+    def paint_ingredients(self):
+        for entry in getattr(self.table, "entries", ()):
+            self.outline_ingredient(entry, self.selected_part)
+
+    def open_prices(self, part):
+        dialog = InlineDialog(self.root, "Prix en HDV")
+        frame = ttk.Frame(dialog.body, style="Inset.TFrame", padding=10)
+        frame.pack(fill="x")
+        self.show_details(frame, self.get_prices(*part), part)
+        close = GameButton(dialog.actions, "Fermer", dialog.dismiss)
+        close.pack(side="right")
+        dialog.open(close)
 
     def select_favorite_ingredient(self, part):
         self.favorite_selected_part = None if self.favorite_selected_part == part else part
@@ -704,9 +720,6 @@ class App:
             self.outline_ingredient(slot.controls, self.favorite_selected_part)
 
     def show_details(self, frame, prices, part=None):
-        if frame is self.detail_offers:
-            for entry in getattr(self.table, "entries", ()):
-                self.outline_ingredient(entry, part)
         details = part, prices.offers, prices.no_offers_at
         if getattr(frame, "displayed_details", None) == details:
             return
@@ -802,6 +815,7 @@ class App:
 
         table.body.bind("<Enter>", hover)
         table.body.bind("<Leave>", hover)
+        entry.checkbox.bind("<Button-1>", select, add="+")
         for widget in (table.body, entry.backdrop, entry.icon, entry.title, entry.price, entry.craft):
             widget.configure(cursor="hand2")
             widget.bind("<Button-1>", select)
@@ -895,7 +909,7 @@ class App:
     def refresh_relative_dates(self):
         self.catalog_list.refresh()
         self.favorite_list.refresh()
-        for frame in (self.detail_offers, self.favorite_detail_offers):
+        for frame in (self.favorite_detail_offers,):
             for label in frame.winfo_children():
                 if getattr(label, "reading_date", None):
                     label.configure(text=relative_date(label.reading_date))
@@ -925,7 +939,7 @@ class App:
         if self.catalog:
             count = len(self.catalog.recipes)
             recipes = "recette" if count == 1 else "recettes"
-            return f"Version {self.catalog.version} · {format_amount(count)} {recipes}"
+            return f"{format_amount(count)} {recipes}"
         return "Catalogue indisponible"
 
     def loaded_catalog(self, catalog):
@@ -935,6 +949,7 @@ class App:
 
     def use_catalog(self, catalog):
         self.catalog = catalog
+        self.update_server_caption()
         self.catalog_status.set(self.catalog_badge())
         self.refresh_readings()
         if self.name:

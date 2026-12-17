@@ -30,7 +30,7 @@ class ReadingHint:
         self.popup.overrideredirect(True)
         self.popup.geometry(f"+{widget.winfo_rootx()}+{widget.winfo_rooty() + widget.winfo_height() + 4}")
         date = relative_date(self.date)
-        text = self.text or (f"{self.caption}, {date[0].lower()}{date[1:]}" if self.caption else date)
+        text = self.text or (f"{self.caption}\n{date}" if self.caption else date)
         tk.Label(self.popup, text=text, background=colors.SUNKEN,
                  foreground=colors.TEXT, padx=8, pady=4).pack()
 
@@ -321,7 +321,7 @@ class RowPrices(tk.Canvas):
         if not self.amounts:
             return
         index = int(len(self.amounts) == 2 and event.y >= self.winfo_height() / 2)
-        caption = "Meilleur prix" if index else ""
+        caption = "Prix moyen" if not self.amounts[index].market and self.amounts[index].date else ""
         date = self.amounts[index].date
         if not self.hint.popup or (self.hint.date, self.hint.caption) != (date, caption):
             self.hint.date, self.hint.caption = date, caption
@@ -465,7 +465,7 @@ class ScrollTable(ttk.Frame):
         event.widget.delete("all")
         rounded_box(event.widget, 1, 1, event.width - 1, event.height - 1, radius=TABLE_ROW_RADIUS,
                     fill=getattr(event.widget, "row_color", colors.TABLE_ROW),
-                    outline=getattr(event.widget, "row_outline", ""))
+                    width=2, outline=getattr(event.widget, "row_outline", ""))
         self.queue_headings()
 
     def clear(self):
@@ -875,7 +875,7 @@ class RowList(ttk.Frame):
             active = key == self.selected
             fill = colors.ROW_HOVER if key == self.hover else colors.TABLE_ROW
             rounded_box(canvas, 1, y + 1, width - 2, y + self.row_height - 7,
-                        radius=TABLE_ROW_RADIUS, fill=fill, outline=colors.GOLD if active else "")
+                        radius=TABLE_ROW_RADIUS, fill=fill, width=2, outline=colors.GOLD if active else "")
             if row.icon:
                 canvas.create_image(24, center, image=row.icon)
             fore = colors.TEXT
@@ -884,7 +884,7 @@ class RowList(ttk.Frame):
             for value, edge, left in zip(row.cells, reversed(edges[:-1]), reversed(edges[1:])):
                 if isinstance(value, Amount):
                     self.draw_amount(value, edge, center)
-                    self.price_regions.append((left, edge, y, y + self.row_height - 7, value.date, True))
+                    self.price_regions.append((left, edge, y, y + self.row_height - 7, value, True))
                 elif isinstance(value, bool):
                     x = edge - 17
                     self.star_centers[key] = (x, center)
@@ -920,10 +920,12 @@ class RowList(ttk.Frame):
             return
         for left, right, top, bottom, value, is_price in (*self.badge_regions, *self.price_regions):
             if left <= x <= right and top <= y <= bottom:
-                caption = relative_date(value) if is_price else value
-                width = self.body_font.measure(caption) + 18
+                caption = relative_date(value.date) if is_price else value
+                if is_price and not value.market and value.date and value.value is not None:
+                    caption = "Prix moyen\n" + caption
+                width = max(map(self.body_font.measure, caption.splitlines())) + 18
                 anchor = min(max((left + right - width) / 2, 1), canvas.winfo_width() - width - 1)
-                height = self.body_font.metrics("linespace") + 12
+                height = self.body_font.metrics("linespace") * len(caption.splitlines()) + 12
                 y = max(1, top - height - 4)
                 rounded_box(canvas, anchor, y, anchor + width, y + height, radius=5, fill=colors.SUNKEN, tags="tooltip")
                 canvas.create_text(anchor + 9, y + height / 2, text=caption, font=self.body_font,

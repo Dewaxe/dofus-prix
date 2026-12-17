@@ -118,10 +118,15 @@ class Prices:
     def buy(self, quantity):
         return purchase({size: price for size, (price, _) in self.available().items()}, quantity)
 
-    def quote(self, quantity):
+    def quote(self, quantity, *, best=False):
         if quantity == 0:
             return Quote(0)
         offers = self.available()
+        if offers and best:
+            # Resell unused units at the same unit price, before any fees.
+            cost, date = min((Decimal(price) * quantity / size, date)
+                             for size, (price, date) in offers.items())
+            return Quote(ceil(cost), True, date)
         if offers:
             lots = purchase_lots({size: price for size, (price, _) in offers.items()}, quantity)
             return Quote(
