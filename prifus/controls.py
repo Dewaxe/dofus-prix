@@ -422,41 +422,62 @@ class SearchBox(tk.Canvas):
             self.placeholder.place_forget()
 
 
+class DialogHeader(tk.Canvas):
+    def __init__(self, parent, title, *, radius=0):
+        self.radius = radius
+        self.title = title
+        self.typeface = font.Font(root=parent, family="Montserrat ExtraBold", size=-21)
+        super().__init__(parent, width=self.typeface.measure(title) + 32, height=46,
+                         background=colors.WINE, borderwidth=0, highlightthickness=0)
+        self.bind("<Configure>", self.draw)
+
+    def draw(self, _event=None):
+        width, height = self.winfo_width(), self.winfo_height()
+        if width < 2 or height < 3:
+            return
+        self.delete("all")
+        self.gradient = header_gradient(self, width, height)
+        self.create_image(0, 0, image=self.gradient, anchor="nw")
+        self.create_text(width / 2, height / 2, text=self.title, font=self.typeface, fill=colors.TEXT)
+        if self.radius:
+            # Clip only the top corners, keeping the gradient visible beneath the mask.
+            mask = rounded_image(self, width, height, self.radius, colors.SUNKEN, cutout=True)
+            self.mask = tk.PhotoImage(master=self)
+            self.tk.call(self.mask, "copy", mask, "-from", 0, 0, width, self.radius)
+            self.create_image(0, 0, image=self.mask, anchor="nw")
+
+
 class InlineDialog(tk.Frame):
-    def __init__(self, root, title, *, on_dismiss=None, floating=False):
-        backdrop = colors.SUNKEN
-        super().__init__(root, background=backdrop, borderwidth=0, highlightthickness=0)
+    def __init__(self, root, title, *, on_dismiss=None):
+        super().__init__(root, background=colors.SUNKEN, borderwidth=0, highlightthickness=0)
         self.root = root
         self.on_dismiss = on_dismiss
         self.panel = ttk.Frame(self, style="Surface.TFrame")
-        self.floating = floating
-        if floating:
-            self.panel.pack(padx=2, pady=2)
-        else:
-            self.panel.place(relx=.5, rely=.5, anchor="center")
-        ttk.Label(self.panel, text=title, style="ModalTitle.TLabel", anchor="center", padding=(12, 8)).pack(fill="x")
+        self.panel.place(relx=.5, rely=.5, anchor="center")
+        self.header = DialogHeader(self.panel, title, radius=10)
+        self.header.pack(fill="x")
         self.body = ttk.Frame(self.panel, style="Surface.TFrame", padding=(14, 12))
         self.body.pack(fill="both")
         ttk.Separator(self.panel).pack(fill="x")
         self.actions = ttk.Frame(self.panel, style="Surface.TFrame", padding=(14, 9))
         self.actions.pack(fill="x")
         self.corners = []
+        radius = self.header.radius
+        for anchor in ("sw", "se"):
+            corner = tk.Canvas(self.panel, width=radius, height=radius, highlightthickness=0)
+            corner.place(relx=int(anchor == "se"), rely=1, anchor=anchor)
+            self.corners.append(corner)
         self.refresh_colors()
 
     def refresh_colors(self):
-        backdrop = colors.SUNKEN
-        self.configure(background=backdrop)
-        for corner in self.corners:
-            corner.destroy()
-        self.corners.clear()
-        radius = 10
-        self.corner_mask = rounded_image(self, 2 * radius, 2 * radius, radius, backdrop, cutout=True)
-        for y, color, vertical in ((0, colors.WINE, "n"), (1, colors.SURFACE, "s")):
-            for x, horizontal in ((0, "w"), (1, "e")):
-                corner = tk.Canvas(self.panel, width=radius, height=radius, highlightthickness=0, background=color)
-                self.corners.append(corner)
-                corner.create_image(-x * radius, -y * radius, anchor="nw", image=self.corner_mask)
-                corner.place(relx=x, rely=y, anchor=vertical + horizontal)
+        self.configure(background=colors.SUNKEN)
+        self.header.draw()
+        radius = self.header.radius
+        self.corner_mask = rounded_image(self, 2 * radius, 2 * radius, radius, colors.SUNKEN, cutout=True)
+        for x, corner in enumerate(self.corners):
+            corner.configure(background=colors.SURFACE)
+            corner.delete("all")
+            corner.create_image(-x * radius, -radius, anchor="nw", image=self.corner_mask)
 
     def open(self, focus):
         self.previous_grab = self.root.grab_current()
@@ -472,10 +493,7 @@ class InlineDialog(tk.Frame):
         for sequence, callback in self.bindings.items():
             self.bindings[sequence] = self.bind_class(self.tag, sequence, callback)
         self.add_bindtag(self, self.tag)
-        if self.floating:
-            self.place(relx=.5, rely=.5, anchor="center")
-        else:
-            self.place(x=0, y=0, relwidth=1, relheight=1)
+        self.place(x=0, y=0, relwidth=1, relheight=1)
         self.lift()
         self.update_idletasks()
         self.grab_set()

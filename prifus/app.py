@@ -1100,7 +1100,7 @@ class App:
 
     def settings(self):
         original = colors.name
-        dialog = InlineDialog(self.root, "Paramètres", floating=True,
+        dialog = InlineDialog(self.root, "Paramètres",
                               on_dismiss=lambda: self.apply_theme(original))
 
         def preview(name):

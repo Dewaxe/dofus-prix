@@ -5,6 +5,7 @@ from ctypes import wintypes
 from tkinter import font, ttk
 
 from .assets import checkbox_images, register_fonts
+from .controls import DialogHeader
 from .palette import colors, scale
 
 
@@ -25,8 +26,6 @@ def configure_theme(window):
     style.configure("Surface.TLabel", background=colors.SURFACE)
     style.configure("SurfaceMuted.TLabel", background=colors.SURFACE, foreground=colors.MUTED)
     style.configure("InsetMuted.TLabel", background=colors.SUNKEN, foreground=colors.MUTED)
-    style.configure("ModalTitle.TLabel", background=colors.WINE, foreground=colors.TEXT, font=("Montserrat ExtraBold", -21))
-    style.configure("DialogTitle.TLabel", background=colors.RAISED, font=(family, 13))
     style.configure("Heading.TLabel", background=colors.SURFACE, font=(family, 18))
     style.configure("Section.TLabel", background=colors.SURFACE, font=(family, 11))
     style.configure("EmptyHeading.TLabel", background=colors.SURFACE, font=(family, 15))
@@ -124,9 +123,7 @@ def dialog_shell(parent, title):
     window.resizable(False, False)
     if parent.winfo_viewable():
         window.transient(parent)
-    ttk.Label(
-        window, text=title, style="DialogTitle.TLabel", padding=(16, 10),
-    ).pack(fill="x")
+    DialogHeader(window, title).pack(fill="x")
     body = ttk.Frame(window, style="Surface.TFrame", padding=(16, 14))
     body.pack(fill="both", expand=True)
     ttk.Separator(window).pack(fill="x")
