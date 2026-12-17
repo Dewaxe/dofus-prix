@@ -2,7 +2,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, call, patch
 
-from prifus.chrome import SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, bind_top_resize, bind_window_drag
+from prifus.chrome import SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, bind_window_drag, resize_hit
 
 
 MOVE_FLAGS = SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE
@@ -52,27 +52,13 @@ class WindowDragTests(unittest.TestCase):
         ])
 
 
-class TopResizeTests(unittest.TestCase):
-    def test_resize_keeps_the_bottom_edge_and_enforces_the_minimum_height(self):
-        window, grip = Mock(), Mock()
-        window.winfo_height.return_value = 700
-        window.minsize.return_value = (620, 640)
-        rect = SimpleNamespace(left=-120, top=100, right=780, bottom=807)
-        with (
-            patch("prifus.chrome.window_handle", return_value=42),
-            patch("prifus.chrome.window_rect", return_value=rect),
-            patch("prifus.chrome.set_window_pos") as position,
+class ResizeTests(unittest.TestCase):
+    def test_edges_and_corners_on_a_monitor_left_of_primary(self):
+        rect = SimpleNamespace(left=-900, top=-100, right=-100, bottom=600)
+        for x, y, expected in (
+            (-898, 100, 10), (-103, 100, 11), (-500, -98, 12), (-500, 597, 15),
+            (-896, -96, 13), (-105, -96, 14), (-896, 595, 16), (-105, 595, 17),
+            (-895, -95, None), (-500, 100, None), (-100, 100, None),
         ):
-            bind_top_resize(window, grip)
-            events = dict(args for args, _ in grip.bind.call_args_list)
-            events["<ButtonPress-1>"](SimpleNamespace(y_root=102))
-            events["<B1-Motion>"](SimpleNamespace(y_root=72))
-            events["<B1-Motion>"](SimpleNamespace(y_root=302))
-            events["<ButtonRelease-1>"](None)
-            events["<B1-Motion>"](SimpleNamespace(y_root=52))
-
-        flags = SWP_NOZORDER | SWP_NOACTIVATE
-        self.assertEqual(position.call_args_list, [
-            call(42, -120, 70, flags, width=900, height=737),
-            call(42, -120, 160, flags, width=900, height=647),
-        ])
+            with self.subTest(x=x, y=y):
+                self.assertEqual(resize_hit(rect, x, y), expected)

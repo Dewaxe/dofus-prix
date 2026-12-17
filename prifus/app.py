@@ -14,7 +14,7 @@ from . import APP_NAME, VERSION
 from .assets import APP_ICON, favorite_stars, load_icons, round_icon
 from .catalog import fetch_icon, load_catalog, normalize, refresh_catalog
 from .chrome import (
-    bind_top_resize, bind_window_drag, bind_window_rounding, remove_native_caption, restore_window_placement, set_app_id,
+    bind_window_drag, bind_window_rounding, remove_native_caption, restore_window_placement, set_app_id,
     window_placement,
 )
 from .controls import GameButton, InlineDialog, SearchBox, TableCheckbutton, Tabs, banner_font, banner_title, header_gradient
@@ -138,9 +138,6 @@ class App:
         )
         close = GameButton(self.header, "", self.close, image=self.ui_icons["fermer"], **window_button)
         self.window_actions = (minimize, self.maximize_button, close)
-        self.top_resize = tk.Canvas(self.header, height=5, background=colors.WINE, highlightthickness=0, borderwidth=0,
-                                    cursor="sb_v_double_arrow")
-        self.resize_background = self.top_resize.create_image(0, 0, anchor="nw")
         self.header.bind("<Configure>", self.draw_header)
 
         pages = ("Comparaison", "Catalogue", "Favoris")
@@ -180,7 +177,6 @@ class App:
         if self.header_image is None or (width, height) != (self.header_image.width(), self.header_image.height()):
             self.header_image = header_gradient(self.header, width, height)
             self.header.itemconfigure(self.header_background, image=self.header_image)
-            self.top_resize.itemconfigure(self.resize_background, image=self.header_image)
         brand_left = (width - self.brand_width) // 2
         self.header.coords(self.logo_item, brand_left, 23)
         title_x = brand_left + self.ui_icons["prifus"].width() + 6
@@ -212,7 +208,6 @@ class App:
         self.custom_header = True
         self.draw_header()
         bind_window_drag(self.root, self.header)
-        bind_top_resize(self.root, self.top_resize)
         bind_window_rounding(self.root, radius=12)
         self.root.bind("<Configure>", self.update_maximize_button, add="+")
         self.update_maximize_button()
@@ -234,10 +229,6 @@ class App:
         if event is None or self.maximize_button.image != icon:
             self.maximize_button.image = icon
             self.maximize_button.draw()
-            if maximized:
-                self.top_resize.place_forget()
-            else:
-                self.top_resize.place(x=0, y=0, relwidth=1, bordermode="ignore")
 
     def show_page(self, label):
         if self.active_tab == label:
@@ -1044,7 +1035,6 @@ class App:
         self.build_layout()
         if self.custom_header:
             bind_window_drag(self.root, self.header)
-            bind_top_resize(self.root, self.top_resize)
             self.update_maximize_button()
         if self.reader is not None:
             self.capture_button.set_label("Arrêter la lecture", primary=False)

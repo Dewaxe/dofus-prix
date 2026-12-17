@@ -3,11 +3,10 @@ import sys
 from ctypes import wintypes
 
 
+WM_NCHITTEST = 0x0084
 WM_NCCALCSIZE = 0x0083
 WM_NCDESTROY = 0x0082
 WM_NCACTIVATE = 0x0086
-DWMWA_BORDER_COLOR = 34
-DWMWA_COLOR_NONE = 0xFFFFFFFE
 SWP_NOSIZE = 0x0001
 SWP_NOMOVE = 0x0002
 SWP_NOZORDER = 0x0004
@@ -106,7 +105,24 @@ def restore_window_placement(window, bounds):
     return True
 
 
-def extend_client_to_top(window, handle):
+def resize_hit(rect, x, y):
+    # Win32 HTLEFT through HTBOTTOMRIGHT. Extend the grip along each
+    # edge near a corner so the rounded cutout still leaves room to grab.
+    x -= rect.left
+    y -= rect.top
+    width, height = rect.right - rect.left, rect.bottom - rect.top
+    if not (0 <= x < width and 0 <= y < height):
+        return None
+    if min(x, y, width - 1 - x, height - 1 - y) >= 5:
+        return None
+    if y < 14:
+        return 13 if x < 14 else 14 if x >= width - 14 else 12
+    if y >= height - 14:
+        return 16 if x < 14 else 17 if x >= width - 14 else 15
+    return 10 if x < 5 else 11
+
+
+def install_window_frame(window, handle):
     if getattr(window, "_caption_frame_handle", None) == handle:
         return True
 
@@ -127,23 +143,42 @@ def extend_client_to_top(window, handle):
 
     @procedure
     def frame(hwnd, message, wparam, lparam, subclass_id, _):
+        if message == WM_NCHITTEST and not is_zoomed(handle):
+            x = ctypes.c_short(lparam).value
+            y = ctypes.c_short(lparam >> 16).value
+            hit = resize_hit(window_rect(handle), x, y)
+            if hit is not None:
+                # Pass hits through Tk child windows (HTTRANSPARENT) so
+                # Windows starts the sizing loop on the outer window.
+                return hit if hwnd == handle else -1
+        if message == WM_NCDESTROY:
+            remove(hwnd, frame, subclass_id)
+        if hwnd != handle:
+            return default(hwnd, message, wparam, lparam)
         if message == WM_NCCALCSIZE:
+            # Keep WS_THICKFRAME for system resizing, but give the entire
+            # restored window to Tk, leaving no native frame to paint.
+            if not is_zoomed(hwnd):
+                return 0
             rect = wintypes.RECT.from_address(lparam)
             left, top = rect.left, rect.top
             default(hwnd, message, wparam, lparam)
-            # Keep the native side and bottom resize borders. The maximized frame
-            # extends outside the work area, so its client still needs a top inset.
-            rect.top = top + (rect.left - left if is_zoomed(hwnd) else 0)
+            # The maximized frame extends outside the work area.
+            rect.top = top + rect.left - left
             return 0
         if message == WM_NCACTIVATE:
             # The stock activation paint would cover the top of the custom header.
             return default(hwnd, message, wparam, -1)
-        if message == WM_NCDESTROY:
-            remove(hwnd, frame, subclass_id)
         return default(hwnd, message, wparam, lparam)
 
     if not install(handle, frame, 1, 0):
         return False
+    def include_widget(event):
+        widget = event.widget
+        if hasattr(widget, "winfo_toplevel") and widget.winfo_toplevel() == window:
+            install(widget.winfo_id(), frame, 1, 0)
+
+    window.bind("<Map>", include_widget, add="+")
     window._caption_frame_handle = handle
     window._caption_frame_proc = frame  # Keep the ctypes callback alive while Windows can call it.
     return True
@@ -160,7 +195,7 @@ def remove_native_caption(window):
     set_style.argtypes = (wintypes.HWND, ctypes.c_int, wintypes.LONG)
     caption = 0x00C00000
     style = get_style(handle, -16)
-    if not style or not extend_client_to_top(window, handle):
+    if not style or not install_window_frame(window, handle):
         return False
     if style & caption:
         set_style(handle, -16, style & ~caption)
@@ -170,29 +205,15 @@ def remove_native_caption(window):
 
 def bind_window_rounding(window, *, radius):
     handle = window_handle(window)
-    dwm = ctypes.windll.dwmapi
-    set_attribute = dwm.DwmSetWindowAttribute
-    set_attribute.argtypes = (wintypes.HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD)
-    # Windows 11 can hide the native outline while keeping the resize frame.
-    border = wintypes.COLORREF(DWMWA_COLOR_NONE)
-    set_attribute(handle, DWMWA_BORDER_COLOR, ctypes.byref(border), ctypes.sizeof(border))
-
     user32 = ctypes.windll.user32
     gdi32 = ctypes.windll.gdi32
     create_region = gdi32.CreateRoundRectRgn
     create_region.argtypes = (ctypes.c_int,) * 6
     create_region.restype = wintypes.HRGN
-    create_rect = gdi32.CreateRectRgn
-    create_rect.argtypes = (ctypes.c_int,) * 4
-    create_rect.restype = wintypes.HRGN
-    combine_regions = gdi32.CombineRgn
-    combine_regions.argtypes = (wintypes.HRGN, wintypes.HRGN, wintypes.HRGN, ctypes.c_int)
     set_region = user32.SetWindowRgn
     set_region.argtypes = (wintypes.HWND, wintypes.HRGN, wintypes.BOOL)
     delete_region = gdi32.DeleteObject
     delete_region.argtypes = (wintypes.HGDIOBJ,)
-    get_frame_bounds = dwm.DwmGetWindowAttribute
-    get_frame_bounds.argtypes = (wintypes.HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD)
     applied_shape = None
 
     def update():
@@ -203,25 +224,15 @@ def bind_window_rounding(window, *, radius):
         shape = ()
         if state == "normal":
             outer = window_rect(handle)
-            visible = wintypes.RECT()
-            if get_frame_bounds(handle, 9, ctypes.byref(visible), ctypes.sizeof(visible)) != 0:
-                visible = outer  # DWMWA_EXTENDED_FRAME_BOUNDS may be unavailable while hidden.
-            shape = (outer.right - outer.left, outer.bottom - outer.top, visible.left - outer.left,
-                     visible.right - outer.left, visible.bottom - outer.top)
+            shape = (outer.right - outer.left, outer.bottom - outer.top)
         if shape == applied_shape:
             return
         region = None
         if shape:
-            width, height, left, right, bottom = shape
-            region = create_region(left, 0, right, bottom, radius * 2, radius * 2)
+            width, height = shape
+            region = create_region(0, 0, width + 1, height + 1, radius * 2, radius * 2)
             if not region:
                 return
-            # Keep the invisible native resize borders along the straight edges.
-            for bounds in ((0, radius, width, bottom - radius), (left + radius, bottom, right - radius, height)):
-                resize_strip = create_rect(*bounds)
-                if resize_strip:
-                    combine_regions(region, region, resize_strip, 2)  # RGN_OR
-                    delete_region(resize_strip)
         if set_region(handle, region, True):
             applied_shape = shape
         elif region:
@@ -270,34 +281,3 @@ def bind_window_drag(window, *handles):
         widget.bind("<ButtonPress-1>", start)
         widget.bind("<B1-Motion>", move)
         widget.bind("<ButtonRelease-1>", stop)
-
-
-def bind_top_resize(window, grip):
-    handle = window_handle(window)
-    initial_rect = None
-    pointer_offset = 0
-    minimum_height = 0
-
-    def start(event):
-        nonlocal initial_rect, pointer_offset, minimum_height
-        initial_rect = window_rect(handle)
-        pointer_offset = event.y_root - initial_rect.top
-        frame_height = initial_rect.bottom - initial_rect.top - window.winfo_height()
-        minimum_height = window.minsize()[1] + frame_height
-
-    def resize(event):
-        if initial_rect is None:
-            return
-        top = min(event.y_root - pointer_offset, initial_rect.bottom - minimum_height)
-        set_window_pos(
-            handle, initial_rect.left, top, SWP_NOZORDER | SWP_NOACTIVATE,
-            width=initial_rect.right - initial_rect.left, height=initial_rect.bottom - top,
-        )
-
-    def stop(_event):
-        nonlocal initial_rect
-        initial_rect = None
-
-    grip.bind("<ButtonPress-1>", start)
-    grip.bind("<B1-Motion>", resize)
-    grip.bind("<ButtonRelease-1>", stop)
