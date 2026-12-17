@@ -55,7 +55,7 @@ def load_icons(root):
         name: tk.PhotoImage(master=root, file=ASSETS / "icons" / f"{name}.png")
         for name in (
             "recette", "craft", "kamas", "kamas-compact", "parametres", "lecture",
-            "reduire", "agrandir", "restaurer", "fermer", "recherche", "prifus",
+            "epingle", "reduire", "agrandir", "restaurer", "fermer", "recherche", "prifus", "epingle-active",
         )
     }
     # Original PNG outline red level and interior RGB.
@@ -66,8 +66,9 @@ def load_icons(root):
     ):
         icons[name] = tinted_icon(root, icons[name], colors.DIM, interior=interior)
     icons["recherche"] = tinted_icon(root, icons["recherche"], colors.MUTED)
-    for name in ("reduire", "agrandir", "restaurer", "fermer"):
+    for name in ("epingle", "reduire", "agrandir", "restaurer", "fermer"):
         icons[name] = tinted_icon(root, icons[name], colors.TEXT)
+    icons["epingle-active"] = tinted_icon(root, icons["epingle-active"], colors.PRIMARY)
     return icons
 
 

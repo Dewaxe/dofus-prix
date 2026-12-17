@@ -34,6 +34,13 @@ class ViewportTableTest(unittest.TestCase):
         with patch.object(App, "run_job"), patch.object(App, "configure_window_header"), patch("prifus.app.Thread"):
             with patch.object(App, "apply_icons"), patch.object(App, "refresh_relative_dates"):
                 app = App(root, store, Path("."))
+            root.update()
+            self.assertFalse(root.attributes("-topmost"))
+            for pinned, icon in ((True, "epingle-active"), (False, "epingle")):
+                app.pin_button.command()
+                root.update()
+                self.assertEqual(root.attributes("-topmost"), pinned)
+                self.assertIs(app.pin_button.image, app.ui_icons[icon])
             app.show_page("Favoris")
             for width in (960, 620):
                 root.geometry(f"{width}x640+10000+10000")

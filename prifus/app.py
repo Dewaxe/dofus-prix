@@ -130,6 +130,11 @@ class App:
             self.header, "", self.settings, image=self.ui_icons["parametres"], background=colors.WINE, flat=True,
         )
         window_button = {"background": colors.WINE, "flat": True, "width": 32}
+        pinned = self.root.attributes("-topmost")
+        self.pin_button = GameButton(
+            self.header, "", self.toggle_pin, image=self.ui_icons["epingle-active" if pinned else "epingle"],
+            **window_button,
+        )
         minimize = GameButton(self.header, "", self.root.iconify, image=self.ui_icons["reduire"], **window_button)
         self.maximize_button = GameButton(
             self.header, "", self.toggle_maximized, image=self.ui_icons["agrandir"], **window_button,
@@ -186,7 +191,7 @@ class App:
             self.header.coords(item, title_x + dx, 23 + dy)
 
         right = width - 14
-        actions = self.window_actions if self.custom_header else ()
+        actions = (self.pin_button, *self.window_actions) if self.custom_header else (self.pin_button,)
         for button in reversed(actions):
             right -= button.winfo_reqwidth()
             button.backdrop = self.header_image, right, 5
@@ -214,6 +219,12 @@ class App:
         bind_window_rounding(self.root, radius=12)
         self.root.bind("<Configure>", self.update_maximize_button, add="+")
         self.update_maximize_button()
+
+    def toggle_pin(self):
+        pinned = not self.root.attributes("-topmost")
+        self.root.attributes("-topmost", pinned)
+        self.pin_button.image = self.ui_icons["epingle-active" if pinned else "epingle"]
+        self.pin_button.draw()
 
     def toggle_maximized(self):
         self.root.state("normal" if self.root.state() == "zoomed" else "zoomed")
@@ -1086,7 +1097,7 @@ class App:
         dialog = InlineDialog(self.root, f"Comment utiliser {APP_NAME}")
         content = dialog.body
         steps = (
-            f"Choisissez votre serveur et placez les fenêtres de Dofus et de {APP_NAME} côte à côte.",
+            f"Choisissez votre serveur. L’épingle permet de garder {APP_NAME} au-dessus de Dofus.",
             "Cliquez sur « Démarrer la lecture ». Laissez une infobulle, une recette ou une offre en HDV visible environ deux secondes.",
             "Survolez les ingrédients pour relever leur prix moyen et consultez leurs offres en HDV pour compléter le prix craft.",
             "Double-cliquez sur un objet du catalogue pour ouvrir sa fiche.",

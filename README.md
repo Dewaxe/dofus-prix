@@ -1,6 +1,6 @@
 # Prifus
 
-Prifus 0.09.04 est une application Windows pour comparer le prix d’achat d’un objet dans Dofus 3 avec le coût de sa fabrication.
+Prifus 0.10 est une application Windows pour comparer le prix d’achat d’un objet dans Dofus 3 avec le coût de sa fabrication.
 
 ## Choix du thème
 
@@ -38,7 +38,7 @@ Au lancement, la fenêtre retrouve la position et les dimensions enregistrées �
 
 ## Relever les prix
 
-1. Placez les fenêtres de Dofus et de Prifus côte à côte. Ouvrez les paramètres avec l’engrenage, choisissez votre serveur enregistré ou ajoutez-le, puis cliquez sur **Démarrer la lecture**.
+1. Gardez Dofus ouvert sur votre écran. Cliquez sur l’épingle à côté de l’engrenage pour garder Prifus au premier plan. Cliquez à nouveau pour le détacher. Ce choix vaut pour la session. Ouvrez les paramètres avec l’engrenage, choisissez votre serveur enregistré ou ajoutez-le, puis cliquez sur **Démarrer la lecture**.
 2. Affichez une infobulle ou ouvrez le panneau **Recettes**. Le nom et le niveau identifient l’objet dans le catalogue. Le panneau de Prifus affiche la recette et les icônes des ingrédients dès l’identification.
 3. Survolez les ingrédients pour relever leur **prix moyen unitaire**, puis consultez leurs offres en HDV pour compléter la comparaison avec les prix par lot. L’objet fabriqué reste affiché pendant la lecture des ingrédients de sa recette. Gardez chaque information visible jusqu’à ce que deux lectures concordent. En HDV, la barre d’état indique quand un relevé est en attente.
 4. Cliquez sur **Arrêter la lecture** pour mettre fin aux captures. Le **Catalogue** liste en premier les objets déjà lus sur ce serveur, de la lecture la plus récente à la plus ancienne. Les autres objets suivent par ordre alphabétique. Recherchez un objet par son nom, puis double-cliquez sur sa ligne ou appuyez sur Entrée pour ouvrir sa fiche.
@@ -51,7 +51,7 @@ L’application conserve l’historique dans `%LOCALAPPDATA%\Prifus\historique.s
 
 ## Périmètre
 
-L’application observe l’affichage du jeu en lecture seule pendant une session. Elle analyse jusqu’à deux images par seconde, selon le temps de traitement, et suspend les relevés si la fenêtre de Dofus est réduite ou recouverte. Le joueur conserve la maîtrise de toutes les actions dans Dofus 3.
+L’application observe l’affichage du jeu en lecture seule pendant une session. Elle analyse jusqu’à deux images par seconde, selon le temps de traitement, et suspend les relevés si la fenêtre de Dofus est réduite ou masquée par Windows. Lorsqu’une application se superpose au jeu, Prifus demande directement à Windows l’image de Dofus. Si le jeu renvoie une image noire ou indisponible, la lecture reprend automatiquement dès qu’une image exploitable est disponible. Le joueur conserve la maîtrise de toutes les actions dans Dofus 3.
 
 ## Polices
 

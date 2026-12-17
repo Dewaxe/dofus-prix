@@ -61,17 +61,29 @@ public static class GameWindow {
         return processId;
     }
 
+    [DllImport("user32.dll")]
+    private static extern bool PrintWindow(IntPtr window, IntPtr dc, uint flags);
+
+    public static bool RenderClient(IntPtr window, IntPtr dc) {
+        const uint clientOnly = 1, renderFullContent = 2;
+        return PrintWindow(window, dc, clientOnly | renderFullContent);
+    }
+
+    public static bool IsHidden(IntPtr window) {
+        int hidden;
+        const int cloaked = 14;
+        return IsIconic(window) || !IsWindowVisible(window) ||
+            (DwmGetWindowAttribute(window, cloaked, out hidden, sizeof(int)) == 0 && hidden != 0);
+    }
+
     public static bool IsCovered(IntPtr window, int left, int top, int width, int height) {
         const uint rootWindow = 2;
         const uint previousInZOrder = 3;
         const int extendedFrameBounds = 9;
-        const int cloaked = 14;
         var root = GetAncestor(window, rootWindow);
         for (var above = GetWindow(root, previousInZOrder);
                 above != IntPtr.Zero; above = GetWindow(above, previousInZOrder)) {
-            if (!IsWindowVisible(above) || IsIconic(above)) continue;
-            int hidden;
-            if (DwmGetWindowAttribute(above, cloaked, out hidden, sizeof(int)) == 0 && hidden != 0) continue;
+            if (IsHidden(above)) continue;
             Rect bounds;
             if (DwmGetWindowAttribute(above, extendedFrameBounds, out bounds, Marshal.SizeOf(typeof(Rect))) != 0)
                 continue;
@@ -109,7 +121,7 @@ function Get-Frame {
         $window = [IntPtr]$Handle
         $rectangle = [GameWindow+Rect]::new()
         $origin = [GameWindow+Point]::new()
-        if ([GameWindow]::IsIconic($window) -or -not [GameWindow]::IsWindowVisible($window) -or
+        if ([GameWindow]::IsHidden($window) -or
             -not [GameWindow]::GetClientRect($window, [ref]$rectangle) -or
             -not [GameWindow]::ClientToScreen($window, [ref]$origin)) {
             throw 'Ouvrez la fenetre Dofus et rendez-la visible avant la lecture.'
@@ -121,24 +133,39 @@ function Get-Frame {
             -not [System.Windows.Forms.SystemInformation]::VirtualScreen.Contains($area)) {
             throw 'Placez toute la fenetre Dofus dans la zone visible des ecrans.'
         }
-        $coveredMessage = 'Une fenetre recouvre Dofus. Degagez la zone du jeu puis relancez la lecture.'
-        if ([GameWindow]::IsCovered($window, $origin.X, $origin.Y, $width, $height)) {
-            throw $coveredMessage
-        }
-        $bitmap = [System.Drawing.Bitmap]::new($width, $height)
+        # GDI may leave the alpha channel unset when rendering a window.
+        $bitmap = [System.Drawing.Bitmap]::new($width, $height, [System.Drawing.Imaging.PixelFormat]::Format32bppRgb)
         try {
             $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
             try {
-                try {
+                $covered = [GameWindow]::IsCovered($window, $origin.X, $origin.Y, $width, $height)
+                if (!$covered) {
                     $graphics.CopyFromScreen($origin.X, $origin.Y, 0, 0, $area.Size)
-                } catch {
-                    throw 'Capture impossible. Verifiez que le bureau Windows est actif et que Dofus est visible.'
+                    $covered = [GameWindow]::IsCovered($window, $origin.X, $origin.Y, $width, $height)
+                }
+                if ($covered) {
+                    $graphics.Clear([System.Drawing.Color]::Black)
+                    $dc = $graphics.GetHdc()
+                    try {
+                        $rendered = [GameWindow]::RenderClient($window, $dc)
+                    } finally {
+                        $graphics.ReleaseHdc($dc)
+                    }
+                    if (!$rendered) { throw 'Image de Dofus indisponible. Nouvelle tentative en cours.' }
                 }
             } finally {
                 $graphics.Dispose()
             }
-            if ([GameWindow]::IsCovered($window, $origin.X, $origin.Y, $width, $height)) {
-                throw $coveredMessage
+            if ($covered) {
+                # Some graphics drivers report success with an entirely black frame.
+                $black = [System.Drawing.Color]::Black.ToArgb()
+                for ($i = 1; $i -lt 10; $i++) {
+                    if ($bitmap.GetPixel([int]($width * $i / 10), [int]($height / 2)).ToArgb() -ne $black) { break }
+                }
+                if ($i -eq 10) { throw 'Image de Dofus noire. Nouvelle tentative en cours.' }
+            }
+            if ([GameWindow]::IsHidden($window) -or [GameWindow]::Owner($window) -ne $ProcessId) {
+                throw 'Fenetre Dofus indisponible.'
             }
             return $bitmap
         } catch {
