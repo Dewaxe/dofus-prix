@@ -340,6 +340,8 @@ class ViewportTableTest(unittest.TestCase):
                 root.update()
                 self.assertEqual(picker.value, name)
                 self.assertEqual(colors.name, name)
+                self.assertEqual(colors.TAB_TEXT["hover"], "#FFFFFF")
+                self.assertEqual(app.stars[2].get(11, 11), tuple(channels(THEMES[name][3])))
                 self.assertEqual(store.theme_name(), saved)
                 self.assertEqual(app.header["background"], THEMES[name][0])
                 for table in (app.catalog_list, app.favorite_list, app.favorite_recipe_list, app.table):
@@ -544,7 +546,8 @@ class ViewportTableTest(unittest.TestCase):
             self.assertLessEqual(heading.bbox(heading.recipe)[3], heading.winfo_height())
             gradient = heading.gradient
             right, base = gradient.width() - 1, gradient.height() - 1
-            surface = tuple(channels(colors.SURFACE))
+            surface = tuple(channels(colors.ITEM_BASE))
+            self.assertEqual(gradient.get(0, base), tuple(channels(colors.ITEM_LIGHT)))
             self.assertEqual(gradient.get(0, 0), surface)
             self.assertEqual(gradient.get(right, base), surface)
             peak = sum(gradient.get(0, base)) - sum(surface)

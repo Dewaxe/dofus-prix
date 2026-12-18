@@ -153,18 +153,18 @@ class App:
         self.tabs = Tabs(self.root, pages, self.show_page)
         self.tabs.pack(fill="x")
 
-        footer = ttk.Frame(self.root, style="Surface.TFrame", padding=(10, 8))
+        footer = ttk.Frame(self.root, style="Footer.TFrame", padding=(10, 8))
         footer.pack(side="bottom", fill="x")
         self.capture_button = GameButton(
             footer, "Démarrer la lecture", self.toggle_reader, primary=True, image=self.ui_icons["lecture"],
-            icon_offset=2, padding=24,
+            background=colors.BACKGROUND, icon_offset=2, padding=24,
         )
         self.capture_button.set_enabled(False)
-        ttk.Label(footer, textvariable=self.server_caption, style="SurfaceMuted.TLabel").pack(
+        ttk.Label(footer, textvariable=self.server_caption, style="Footer.TLabel").pack(
             side="left", padx=(0, 12),
         )
         self.capture_button.pack(side="right")
-        status = ttk.Label(footer, textvariable=self.status, style="Small.TLabel", wraplength=430, justify="left")
+        status = ttk.Label(footer, textvariable=self.status, style="Footer.Small.TLabel", wraplength=430, justify="left")
         status.pack(side="left", fill="x", expand=True)
         status.bind("<Configure>", lambda event: status.configure(wraplength=max(100, event.width)))
         tk.Frame(self.root, height=1, background=colors.BORDER).pack(side="bottom", fill="x")
@@ -794,7 +794,7 @@ class App:
             window.attributes("-topmost", self.root.attributes("-topmost"))
         shade.attributes("-alpha", 0)
         host.attributes("-alpha", 0)
-        dialog = InlineDialog(host, "Détail du prix", on_dismiss=shade.destroy)
+        dialog = InlineDialog(host, "Détail du prix", on_dismiss=shade.destroy, item_header=True)
         dialog.body.configure(padding=0)
         banner = tk.Canvas(dialog.body, width=318, height=76, highlightthickness=0, background=colors.SURFACE)
         banner.pack(fill="x")

@@ -134,8 +134,7 @@ def item_gradient(master, width, height):
         edge = exp(-decay)
         return (exp(-decay * distance ** 2) - edge) / (1 - edge)
 
-    light = blend(colors.WINE, colors.TEXT, .10)
-    shades = [channels(blend(colors.SURFACE, light, i / 255)) for i in range(256)]
+    shades = [channels(blend(colors.ITEM_BASE, colors.ITEM_LIGHT, i / 255)) for i in range(256)]
     horizontal = [falloff(x / (width - 1), 3.2) for x in range(width)]
     data = bytearray(f"P6 {width} {height} 255\n".encode())
     for y in range(height):
@@ -192,7 +191,7 @@ def favorite_stars(master, size=22):
             rows.append(round(255 * alpha / 16))
         return rgba_image(master, size, size, rows)
 
-    return (render(channels(colors.SUNKEN), .12), render(channels(scale(colors.SUNKEN, 1.2)), .18),
+    return (render(channels(colors.STAR), .12), render(channels(scale(colors.STAR, 1.2)), .18),
             render(channels(colors.GOLD), .35))
 
 

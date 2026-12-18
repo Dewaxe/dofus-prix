@@ -264,10 +264,10 @@ TAB_SPACING = 1.65
 def tab_strip(master, width, height, slots):
     line = height - 3  # Two underline rows above the shared separator.
     glow_rows = [
-        bytearray(bytes.fromhex(blend(colors.TAB_BACKGROUND, colors.TABLE_ROW, y / (line - 1))[1:]) * width)
+        bytearray(bytes.fromhex(blend(colors.TAB_BACKGROUND, colors.TAB_BOTTOM, y / (line - 1))[1:]) * width)
         for y in range(line)
     ]
-    rows = glow_rows + [bytearray(channels(colors.TABLE_ROW) * width) for _ in range(2)]
+    rows = glow_rows + [bytearray(channels(colors.TAB_BOTTOM) * width) for _ in range(2)]
     rows.append(bytearray(channels(colors.BORDER) * width))
 
     broad_decay = [exp(-(line - 1 - y) / 11) for y in range(line)]
@@ -441,7 +441,8 @@ class SearchBox(tk.Canvas):
 
 
 class DialogHeader(tk.Canvas):
-    def __init__(self, parent, title, *, radius=0):
+    def __init__(self, parent, title, *, radius=0, item_header=False):
+        self.item_header = item_header
         self.radius = radius
         self.title = title
         self.typeface = banner_font(parent)
@@ -454,7 +455,11 @@ class DialogHeader(tk.Canvas):
         if width < 2 or height < 3:
             return
         self.delete("all")
-        self.gradient = header_gradient(self, width, height)
+        if self.item_header:
+            self.gradient = tk.PhotoImage(master=self, width=width, height=height)
+            self.gradient.put(colors.ITEM_HEADER, to=(0, 0, width, height))
+        else:
+            self.gradient = header_gradient(self, width, height)
         self.create_image(0, 0, image=self.gradient, anchor="nw")
         banner_title(self, width / 2, height / 2, self.title, self.typeface)
         if self.radius:
@@ -466,13 +471,13 @@ class DialogHeader(tk.Canvas):
 
 
 class InlineDialog(tk.Frame):
-    def __init__(self, root, title, *, on_dismiss=None):
+    def __init__(self, root, title, *, on_dismiss=None, item_header=False):
         super().__init__(root, background=colors.SUNKEN, borderwidth=0, highlightthickness=0)
         self.root = root
         self.on_dismiss = on_dismiss
         self.panel = ttk.Frame(self, style="Surface.TFrame")
         self.panel.place(relx=.5, rely=.5, anchor="center")
-        self.header = DialogHeader(self.panel, title, radius=10)
+        self.header = DialogHeader(self.panel, title, radius=10, item_header=item_header)
         self.header.pack(fill="x")
         self.body = ttk.Frame(self.panel, style="Surface.TFrame", padding=(14, 12))
         self.body.pack(fill="both")
