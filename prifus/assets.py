@@ -13,6 +13,12 @@ from .palette import colors, blend, channels, hsl, scale
 ASSETS = Path(__file__).with_name("assets")
 APP_ICON = ASSETS / "icons" / "prifus.ico"
 
+# Pixel sizes keep Canvas and ttk text aligned at the same Windows scaling.
+ITEM_FONT = ("Montserrat SemiBold", -16)
+PRICE_FONT = ("Montserrat SemiBold", -16)
+CAPTION_FONT = ("Montserrat Medium", -15)
+NOTE_FONT = ("Montserrat Medium", -13)
+
 
 @cache
 def register_fonts():

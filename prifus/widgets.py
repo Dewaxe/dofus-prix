@@ -2,7 +2,7 @@ import tkinter as tk
 from dataclasses import dataclass
 from tkinter import font, ttk
 
-from .assets import favorite_stars, item_gradient, rgba_image, swatch_pixels
+from .assets import CAPTION_FONT, ITEM_FONT, NOTE_FONT, PRICE_FONT, favorite_stars, item_gradient, rgba_image, swatch_pixels
 from .controls import rounded_box
 from .model import UNKNOWN, format_amount, relative_date
 from .palette import THEMES, colors
@@ -99,7 +99,7 @@ class ItemHeading(tk.Canvas):
         self.favorite = FavoriteButton(self, favorite_stars(self, heading.metrics("ascent")), command)
         self.prices = []
         self.note = ""
-        self.lot = self.create_text(0, 0, anchor="e", font=("Montserrat Medium", -13), fill=colors.MUTED)
+        self.lot = self.create_text(0, 0, anchor="e", font=NOTE_FONT, fill=colors.MUTED)
         self.gradient = None
         self.bind("<Configure>", lambda _: self.layout())
 
@@ -198,7 +198,7 @@ class FavoriteButton(tk.Canvas):
 class SheetPrice(tk.Canvas):
     """Align the background with the heading while keeping a separate price tooltip."""
     def __init__(self, parent, symbol, title):
-        self.face = font.Font(root=parent, family="Open Sans SemiBold", size=-16)
+        self.face = font.Font(root=parent, font=PRICE_FONT)
         height = max(25, self.face.metrics("linespace") + 4, symbol.height() + 4)
         center = height // 2
         super().__init__(parent, width=1, height=height, highlightthickness=0)
@@ -206,7 +206,7 @@ class SheetPrice(tk.Canvas):
         self.symbol = symbol
         self.backdrop = self.create_image(0, 0, anchor="nw")
         self.caption = self.create_text(1, center, text=title, anchor="w", fill=colors.MUTED,
-                                        font=("Montserrat Medium", -14))
+                                        font=CAPTION_FONT)
         self.value = self.create_text(self.bbox(self.caption)[2] + 9, center, anchor="w", font=self.face)
         self.icon = self.create_image(0, center, anchor="w")
         self.displayed_amount = None
@@ -311,11 +311,10 @@ class RowTitle(tk.Canvas):
 class RowPrices(tk.Canvas):
     """Paint the regular price and the alternative together in one cell."""
 
-    def __init__(self, parent, symbol, typeface, small_font, market_font=None):
+    def __init__(self, parent, symbol, typeface, small_font):
         super().__init__(parent, background=colors.TABLE_ROW, highlightthickness=0, width=1, height=1)
         self.symbol = symbol
         self.symbol_width = symbol.width() + 3
-        self.market_font = market_font or typeface
         self.fonts = typeface, small_font
         self.line_gap = max(typeface.metrics("linespace"), small_font.metrics("linespace")) + 2
         self.amounts = ()
@@ -349,7 +348,7 @@ class RowPrices(tk.Canvas):
             color = colors.MUTED if index else colors.TEXT if amount.market and has_value else colors.MUTED
             if not index and has_value and tint:
                 color = tint
-            face = self.market_font if not index and amount.market and has_value else self.fonts[index]
+            face = self.fonts[index]
             self.itemconfigure(text_id, text=text, fill=color, state="normal", font=face)
             self.itemconfigure(image_id, state="normal" if has_value else "hidden")
             symbol_width = self.symbol_width if has_value else 0
@@ -559,10 +558,8 @@ class ViewportTable(ScrollTable):
         self.offset = 0.0
         self.draw_job = None
         self.dirty = True
-        self.title_font = font.Font(root=parent, family="Montserrat Medium", size=-15)
-        family = self.title_font.actual("family")
-        self.price_font = font.Font(root=parent, family=family, size=10)
-        self.market_font = font.Font(root=parent, family=family, size=11)
+        self.title_font = font.Font(root=parent, font=ITEM_FONT)
+        self.price_font = font.Font(root=parent, font=PRICE_FONT)
         self.row_height = max(54, 2 * self.title_font.metrics("linespace") + 22)
         self.column_widths = [max(42, self.text_font.measure(heading) + 18) for heading in headings]
         self.applied_widths = None
@@ -611,7 +608,7 @@ class ViewportTable(ScrollTable):
         return widget
 
     def add_price(self, symbol, row, column):
-        cell = RowPrices(self.body, symbol, self.price_font, self.text_font, self.market_font)
+        cell = RowPrices(self.body, symbol, self.price_font, self.text_font)
         return self.add(cell, row, column, "e")
 
     def add_slot(self):
@@ -766,11 +763,9 @@ class RowList(ttk.Frame):
         self.offset = 0
         self.pending = False
         self.canvas = tk.Canvas(self, background=colors.SURFACE, highlightthickness=0, takefocus=True)
-        family = "Montserrat Medium"
-        self.body_font = font.Font(root=parent, family=family, size=-15)
-        self.price_font = font.Font(root=parent, family=family, size=10)
-        self.market_font = font.Font(root=parent, family=family, size=11)
-        self.small_font = font.Font(root=parent, family=family, size=9)
+        self.body_font = font.Font(root=parent, font=ITEM_FONT)
+        self.price_font = font.Font(root=parent, font=PRICE_FONT)
+        self.small_font = font.Font(root=parent, font=NOTE_FONT)
         self.heading_font = font.Font(root=parent, family="Montserrat Medium", size=-14)
         self.columns = [(label, max(width, self.heading_font.measure(label) + 14)) for label, width in columns]
         self.row_height = max(56, self.body_font.metrics("linespace") * 2 + 12)
@@ -990,11 +985,11 @@ class RowList(ttk.Frame):
         if amount.value is None:
             canvas.create_text(edge, y, text=amount.empty, anchor="e", fill=colors.DIM, font=self.small_font)
             return
-        baseline = y - 7 if amount.note else y
+        baseline = y - 10 if amount.note else y
         width = self.symbol.width()
         canvas.create_image(edge - width / 2, baseline + 1, image=self.symbol)
         canvas.create_text(edge - width - 3, baseline, text=format_amount(amount.value), anchor="e",
                            fill=colors.TEXT if amount.market else colors.MUTED,
-                           font=self.market_font if amount.market else self.price_font)
+                           font=self.price_font)
         if amount.note:
-            canvas.create_text(edge, y + 9, text=amount.note, anchor="e", fill=colors.MUTED, font=self.small_font)
+            canvas.create_text(edge, y + 11, text=amount.note, anchor="e", fill=colors.MUTED, font=self.small_font)

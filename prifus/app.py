@@ -11,7 +11,7 @@ from tkinter import ttk
 from types import SimpleNamespace
 
 from . import APP_NAME, VERSION
-from .assets import APP_ICON, item_gradient, favorite_stars, load_icons, round_icon
+from .assets import APP_ICON, ITEM_FONT, item_gradient, favorite_stars, load_icons, round_icon
 from .catalog import fetch_icon, load_catalog, normalize, refresh_catalog
 from .chrome import (
     bind_window_drag, bind_window_rounding, clip_view, remove_native_caption, restore_window_placement, set_app_id,
@@ -276,7 +276,7 @@ class App:
         self.refresh_button.hint.text = "Mettre à jour le catalogue"
         self.refresh_button.pack(side="right")
         self.catalog_list = RowList(
-            parent, (("Recette", 58), ("Prix", 108), ("Prix du craft", 106), ("Favori", 58)),
+            parent, (("Recette", 58), ("Prix", 122), ("Prix du craft", 122), ("Favori", 58)),
             self.catalog_row, self.currency, open_item=self.open_catalog_item,
             select_item=self.prepare_catalog_item,
             stars=self.stars, toggle=self.toggle_catalog_favorite,
@@ -337,7 +337,7 @@ class App:
     def price_line(self, parent, title):
         line = ttk.Frame(parent, style="Surface.TFrame")
         line.pack(anchor="e")
-        ttk.Label(line, text=title, style="SurfaceMuted.TLabel").pack(side="left", padx=(0, 7))
+        ttk.Label(line, text=title, style="PriceCaption.TLabel").pack(side="left", padx=(0, 7))
         value = MoneyLabel(line, self.currency)
         value.pack(side="left")
         return value
@@ -823,7 +823,7 @@ class App:
         host = dialog.master
         shade = host.master
         title = banner.create_text(81, 0, text=part[0], width=226, anchor="w", fill=colors.TEXT,
-                                   font=("Open Sans SemiBold", 13))
+                                   font=ITEM_FONT)
         bounds = banner.bbox(title)
         height = max(76, bounds[3] - bounds[1] + 20)
         banner.configure(height=height)
@@ -887,12 +887,12 @@ class App:
     def build_lots(self, frame):
         rows = {}
         for index, size in enumerate(LOTS, 1):
-            ttk.Label(frame, text=f"Lot de {format_amount(size)}", style="SurfaceMuted.TLabel").grid(
+            ttk.Label(frame, text=f"Lot de {format_amount(size)}", style="PriceCaption.TLabel").grid(
                 row=index, column=0, sticky="w", padx=(0, 9),
             )
             price = MoneyLabel(frame, self.currency)
             price.grid(row=index, column=1, sticky="e", padx=(0, 10))
-            label = ttk.Label(frame, style="SurfaceMuted.TLabel")
+            label = ttk.Label(frame, style="PriceNote.TLabel")
             label.grid(row=index, column=2, sticky="w")
             rows[size] = price, label
         return rows
@@ -901,7 +901,7 @@ class App:
         offers = prices.offers or {}
         for size, (price, label) in rows.items():
             amount, date = offers.get(size, (None, prices.no_offers_at))
-            price.configure(style="ItemMarket.TLabel" if amount else "SurfaceMuted.TLabel")
+            price.configure(style="ItemMarket.TLabel" if amount else "PriceCaption.TLabel")
             price.show(amount, empty="Aucune offre" if date else UNKNOWN, date=date)
             label.reading_date = date
             if date:
