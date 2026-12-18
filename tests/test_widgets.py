@@ -515,14 +515,19 @@ class ViewportTableTest(unittest.TestCase):
 
         self.assertLess(channels(colors.TAB_UNDERLINES["inactive"][0]), channels(colors.TAB_INACTIVE_EDGE))
         self.assertEqual(colors.PRIMARY_BUTTON_COLORS["normal"][1], "#a37641")
-        for name in ("lecture", "parametres", "craft", "recette"):
+        gear = icons["parametres"]
+        self.assertEqual((gear.width(), gear.height()), (20, 22))
+        self.assertEqual(gear.get(9, 3), tuple(channels(colors.GEAR)))
+        self.assertEqual(gear.get(9, 20), tuple(channels(colors.GEAR_SHADOW)))
+        self.assertTrue(gear.transparency_get(9, 11))
+        for name in ("lecture", "craft", "recette"):
             original = tk.PhotoImage(master=root, file=ASSETS / "icons" / f"{name}.png")
             pixels = [(original.get(x, y), icons[name].get(x, y))
                       for x in range(original.width()) for y in range(original.height())
                       if not original.transparency_get(x, y)]
             self.assertTrue(all(a == b for a, b in pixels if name == "lecture" or a[0] <= 40))
             if name != "lecture":
-                self.assertIn(tuple(channels(colors.GEAR if name == "parametres" else colors.DIM)), [b for _, b in pixels])
+                self.assertIn(tuple(channels(colors.DIM)), [b for _, b in pixels])
         self.assertEqual(colors.HEADER_EDGE, "#512c32")
         self.assertEqual(colors.PRIMARY_BUTTON_COLORS["hover"][1], "#c48e4e")
         self.assertEqual(colors.PRIMARY_BUTTON_COLORS["pressed"][1], "#e4a55b")

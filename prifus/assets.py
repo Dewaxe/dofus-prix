@@ -32,7 +32,7 @@ def register_fonts():
         add_font(str(path.resolve()), 0x10, None)  # FR_PRIVATE
 
 
-def tinted_icon(root, source, color, *, interior=None):
+def tinted_icon(root, source, color, *, interior=None, outline=None):
     # Recover alpha from two composites so the original antialiasing is preserved.
     width, height = source.width(), source.height()
     layers = []
@@ -52,8 +52,11 @@ def tinted_icon(root, source, color, *, interior=None):
                 edge, fill = interior
                 original = source.get(x, y)
                 weight = max(0, min(1, (original[0] - edge) / (fill[0] - edge)))
-                pixel = bytes(max(0, min(255, round(c + weight * (new - old))))
-                              for c, new, old in zip(original, pixel, fill))
+                if outline:
+                    pixel = bytes(round(a + weight * (b - a)) for a, b in zip(channels(outline), pixel))
+                else:
+                    pixel = bytes(max(0, min(255, round(c + weight * (new - old))))
+                                  for c, new, old in zip(original, pixel, fill))
             rows.extend(pixel)
             rows.append(255 - light.get(x, y)[0] + dark.get(x, y)[0])
     return rgba_image(root, width, height, rows)
@@ -71,9 +74,11 @@ def load_icons(root):
     for name, interior in (
         ("recette", (61, (158, 152, 152))),
         ("craft", (40, (157, 150, 151))),
-        ("parametres", (44, (188, 188, 188))),
     ):
-        icons[name] = tinted_icon(root, icons[name], colors.GEAR if name == "parametres" else colors.DIM, interior=interior)
+        icons[name] = tinted_icon(root, icons[name], colors.DIM, interior=interior)
+    icons["parametres"] = tinted_icon(
+        root, icons["parametres"], colors.GEAR, interior=(44, (188, 188, 188)), outline=colors.GEAR_SHADOW,
+    )
     icons["recherche"] = tinted_icon(root, icons["recherche"], colors.MUTED)
     for name in ("epingle", "reduire", "agrandir", "restaurer", "fermer"):
         icons[name] = tinted_icon(root, icons[name], colors.WINDOW_ICON)

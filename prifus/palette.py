@@ -36,6 +36,22 @@ PANEL_COLORS = {
 }
 
 
+# Remplissage et ombre de l'engrenage sur les fiches Voyageur.
+GEAR_COLORS = {
+    "Standard":       ("#a3a0cb", "#3e3e5d"),
+    "Bonta":          ("#b1bccb", "#454d58"),
+    "Brakmar":        ("#9d9998", "#403b3a"),
+    "Tribute":        ("#a6aa9c", "#41443b"),
+    "Gold and Steel": ("#dbccc0", "#554e47"),
+    "Belladone":      ("#baa4cc", "#4c3e59"),
+    "Unicorn":        ("#b8a3b5", "#4a3e48"),
+    "Emerald Mine":   ("#a3bec0", "#3d4c4d"),
+    "Sufokia":        ("#b0bdcd", "#434c58"),
+    "Pandala":        ("#dad0c5", "#544c45"),
+    "Wabbit":         ("#aca394", "#464238"),
+}
+
+
 def channels(color):
     return bytes.fromhex(color[1:])
 
@@ -83,7 +99,7 @@ class Palette:
          self.TAB_BACKGROUND, self.TAB_BOTTOM, self.ITEM_BASE, self.ITEM_LIGHT,
          self.ITEM_HEADER, self.MUTED) = PANEL_COLORS[self.name]
         self.STAR = scale(self.TABLE_ROW, .65)
-        self.GEAR = blend(self.ITEM_HEADER, self.TEXT, .48)
+        self.GEAR, self.GEAR_SHADOW = GEAR_COLORS[self.name]
         self.WINDOW_ICON = blend(self.HEADER_EDGE, self.TEXT, .48)
         self.RAISED = self.TABLE_ROW
         self.DIM = self.MUTED
