@@ -568,7 +568,7 @@ class InlineDialog(tk.Frame):
         for sequence, callback in self.bindings.items():
             self.bindings[sequence] = self.bind_class(self.tag, sequence, callback)
         self.add_bindtag(self, self.tag)
-        self.place(x=0, y=0, relwidth=1, relheight=1)
+        self.place(x=0, y=0, width=0, height=0, relwidth=1, relheight=1)
         self.lift()
         if not self.winfo_viewable():
             self.update_idletasks()

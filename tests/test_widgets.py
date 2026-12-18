@@ -54,7 +54,7 @@ class ViewportTableTest(unittest.TestCase):
         root.after(500, root.quit)
         root.mainloop()
         for page in pages.values():
-            self.assertTrue(page.winfo_ismapped())
+            self.assertEqual(page.winfo_ismapped(), page is pages["C"])
             self.assertEqual(page.winfo_x(), 0)
         self.assertIsNone(viewport._overlay)
         self.assertIs(viewport.winfo_children()[-1], pages["C"])

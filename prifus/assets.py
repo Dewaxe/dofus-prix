@@ -141,6 +141,11 @@ def round_icon(image, radius=4):
     return image
 
 
+@lru_cache(maxsize=256)
+def intensity_scale(level):
+    return bytes(round(level * x / 255) for x in range(256))
+
+
 @lru_cache(maxsize=6)
 def item_intensities(width, height):
     # Elliptical glow anchored at the bottom left, fading to zero at both far edges.
@@ -148,11 +153,11 @@ def item_intensities(width, height):
         edge = exp(-decay)
         return (exp(-decay * distance ** 2) - edge) / (1 - edge)
 
-    horizontal = [falloff(x / (width - 1), 3.2) for x in range(width)]
+    horizontal = bytes(round(255 * falloff(x / (width - 1), 3.2)) for x in range(width))
     data = bytearray()
     for y in range(height):
         intensity = 255 * falloff(1 - y / (height - 1), 6)
-        data.extend(round(intensity * weight) for weight in horizontal)
+        data.extend(horizontal.translate(intensity_scale(round(intensity))))
     return bytes(data)
 
 

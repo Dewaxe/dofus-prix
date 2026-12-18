@@ -615,7 +615,7 @@ class ViewportTable(ScrollTable):
         self.refresh()
 
     def resize(self, _event):
-        self.refresh()
+        self.queue_draw()
 
     def page_size(self):
         return max(1, self.canvas.winfo_height() // self.row_height)

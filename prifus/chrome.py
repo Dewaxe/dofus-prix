@@ -7,15 +7,26 @@ WM_NCHITTEST = 0x0084
 WM_NCCALCSIZE = 0x0083
 WM_NCDESTROY = 0x0082
 WM_NCACTIVATE = 0x0086
+WM_SIZING = 0x0214
+WM_EXITSIZEMOVE = 0x0232
+WM_WINDOWPOSCHANGING = 0x0046
+WM_WINDOWPOSCHANGED = 0x0047
 SWP_NOSIZE = 0x0001
 SWP_NOMOVE = 0x0002
 SWP_NOZORDER = 0x0004
+SWP_NOREDRAW = 0x0008
 SWP_NOACTIVATE = 0x0010
 SWP_FRAMECHANGED = 0x0020
 SW_HIDE = 0
 SW_SHOWMINIMIZED = 2
 SW_SHOWMAXIMIZED = 3
 WPF_RESTORETOMAXIMIZED = 0x0002
+
+
+class WindowPos(ctypes.Structure):
+    _fields_ = [("hwnd", wintypes.HWND), ("after", wintypes.HWND),
+                ("x", ctypes.c_int), ("y", ctypes.c_int),
+                ("cx", ctypes.c_int), ("cy", ctypes.c_int), ("flags", wintypes.UINT)]
 
 
 def clip_view(widget, bounds=None, radius=0):
@@ -159,9 +170,39 @@ def install_window_frame(window, handle):
     default.restype = wintypes.LPARAM
     is_zoomed = ctypes.windll.user32.IsZoomed
     is_zoomed.argtypes = (wintypes.HWND,)
+    client = window.winfo_id()
+    preview = pending = None
+    window._resize_cover = None
+
+    def clear_cover():
+        if window._resize_cover:
+            window._resize_cover.close()
+            window._resize_cover = None
+
+    def finish_resize():
+        nonlocal preview, pending
+        layer, pos = preview, pending
+        preview = pending = None
+        if pos is not None:
+            # Replay the final native geometry once, including a possible
+            # return to the original size when the user presses Escape.
+            bounds = window_rect(handle)
+            pos.x, pos.y = bounds.left, bounds.top
+            pos.cx, pos.cy = bounds.right - bounds.left, bounds.bottom - bounds.top
+            if (pos.cx, pos.cy) != (layer.width, layer.height):
+                window._resize_cover = layer
+            pos.flags &= ~(SWP_NOSIZE | SWP_NOMOVE | SWP_NOREDRAW)
+            send = ctypes.windll.user32.SendMessageW
+            send.argtypes = (wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+            send(handle, WM_WINDOWPOSCHANGED, 0, ctypes.addressof(pos))
+            # Invalidate the client and children after SWP_NOREDRAW.
+            ctypes.windll.user32.RedrawWindow(wintypes.HWND(handle), None, None, 0x85)
+        if window._resize_cover is not layer:
+            layer.close()
 
     @procedure
     def frame(hwnd, message, wparam, lparam, subclass_id, _):
+        nonlocal preview, pending
         if message == WM_NCHITTEST and not is_zoomed(handle):
             x = ctypes.c_short(lparam).value
             y = ctypes.c_short(lparam >> 16).value
@@ -174,6 +215,29 @@ def install_window_frame(window, handle):
             remove(hwnd, frame, subclass_id)
         if hwnd != handle:
             return default(hwnd, message, wparam, lparam)
+        if message == WM_SIZING:
+            if preview is None:
+                from .overlay import Overlay
+                clear_cover()
+                preview = Overlay()
+                if not preview.prepare_resize(client, handle):
+                    preview.close()
+                    preview = None
+            if preview and not preview.resize(wintypes.RECT.from_address(lparam)):
+                finish_resize()
+        elif message == WM_WINDOWPOSCHANGING and preview:
+            WindowPos.from_address(lparam).flags |= SWP_NOREDRAW
+        elif message == WM_WINDOWPOSCHANGED and preview:
+            # Windows moves the frame normally. Defer Tk's child layout.
+            pending = WindowPos.from_buffer_copy(WindowPos.from_address(lparam))
+            return 0
+        elif message == WM_EXITSIZEMOVE and preview:
+            finish_resize()
+        elif message == WM_NCDESTROY:
+            clear_cover()
+            if preview:
+                preview.close()
+                preview = pending = None
         if message == WM_NCCALCSIZE:
             # Keep WS_THICKFRAME for system resizing, but give the entire
             # restored window to Tk, leaving no native frame to paint.
@@ -237,6 +301,11 @@ def bind_window_rounding(window, *, radius):
 
     def update():
         nonlocal applied_shape
+        cover = getattr(window, "_resize_cover", None)
+        if cover:
+            window._resize_cover = None
+            # Keep the last preview above Tk until child layout has settled.
+            window.after_idle(cover.close)
         state = window.state()
         if state not in ("normal", "zoomed"):
             return

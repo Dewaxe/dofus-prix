@@ -1278,7 +1278,7 @@ class App:
                 # Lay out and paint the controls below the visible application.
                 clip_view(window, (0, 0, 0, 0))
                 window.lower()
-                window.place(x=0, y=0, relwidth=1, relheight=1)
+                window.place(x=0, y=0, width=self.root.winfo_width(), height=self.root.winfo_height())
 
     def take_dialog(self, name, build, *args):
         window, show = self.prepared.pop(name, None) or build()

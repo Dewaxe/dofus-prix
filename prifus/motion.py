@@ -131,9 +131,7 @@ def slide(pages, previous, label):
     container = page.master
     stop(container)
     if not previous:
-        # Keep the actual tables laid out and ready underneath the active page.
-        for child in pages.values():
-            child.place(x=0, y=0, relwidth=1, relheight=1)
+        page.place(x=0, y=0, relwidth=1, relheight=1)
         page.lift()
         return
 
@@ -147,6 +145,9 @@ def slide(pages, previous, label):
         layer = None
     if not layer:
         layer = container._overlay = Overlay.capture(container)
+        # Capture the outgoing frame before detaching its entire widget tree.
+        old.place_forget()
+        page.place(x=0, y=0, relwidth=1, relheight=1)
         if not layer:
             page.lift()
             return
@@ -170,7 +171,9 @@ def slide(pages, previous, label):
 
         container._motion_job = container.after(1, ready)
         return
-    # On reversal, paint the destination behind the still visible overlay.
+    # On reversal the overlay already holds both pages.
+    old.place_forget()
+    page.place(x=0, y=0, relwidth=1, relheight=1)
     page.lift()
     scroll_pages(container, layer, page)
 
