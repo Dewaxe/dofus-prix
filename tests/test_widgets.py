@@ -8,6 +8,80 @@ from prifus.widgets import Amount, RowPrices, RowTitle, ViewportTable
 
 
 class ViewportTableTest(unittest.TestCase):
+    def test_catalog_scroll_and_hit_targets_use_complete_rows(self):
+        from prifus.widgets import RowList
+
+        root = self.create_root(420, 249)
+        table = RowList(root, (), lambda key: SimpleNamespace(name=str(key), icon="", cells=()), None)
+        table.pack(fill="both", expand=True)
+        table.rows = list(range(20))
+        root.update()
+        for fraction in (.37, 1):
+            table.scroll_to(fraction)
+            root.update()
+            self.assertEqual(table.offset % table.row_height, 0)
+            last = table.header_height + len(table.names) * table.row_height
+            self.assertLessEqual(last, table.canvas.winfo_height())
+            self.assertIsNone(table.row_at(last))
+        self.assertEqual(table.row_at(last-1), 19)
+
+    def test_icon_cache_and_fallback(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from prifus.assets import ASSETS
+        from prifus.catalog import fetch_icon
+
+        image = (ASSETS / "icons" / "prifus.png").read_bytes()
+        with TemporaryDirectory() as folder, patch("prifus.catalog.download") as download:
+            directory = Path(folder)
+            (directory / "1.png").write_bytes(image[:12])
+            self.assertIsNone(fetch_icon(directory, 1, cache_only=True))
+            download.assert_not_called()
+            download.side_effect = [b"invalid", image]
+            self.assertEqual(fetch_icon(directory, 1), image)
+            self.assertEqual(fetch_icon(directory, 1, cache_only=True), image)
+            self.assertEqual(download.call_count, 2)
+
+    def test_selector_uses_theme_and_restores_dialog_grab(self):
+        from prifus.palette import THEMES, colors
+        from prifus.widgets import Selector
+
+        root = self.create_root(420, 400)
+        dialog = ttk.Frame(root)
+        dialog.pack(fill="both", expand=True)
+        selector = Selector(dialog, dialog, list("ABCDEFGHIJK"))
+        selector.pack()
+        root.update()
+        self.addCleanup(colors.use, colors.name)
+        for theme in THEMES:
+            colors.use(theme)
+            selector.draw()
+            self.assertEqual(selector["background"], colors.SURFACE)
+            selector.open()
+            root.update()
+            selector.move(10)
+            selector.choose(SimpleNamespace(widget=selector.popup))
+            self.assertEqual(selector.current(), 10)
+            self.assertIs(root.grab_current(), dialog)
+
+    def test_sheet_scrolls_by_whole_rows(self):
+        from prifus.widgets import ScrollTable
+
+        root = self.create_root(420, 249)
+        table = ScrollTable(root, ("", "Nom"))
+        table.pack(fill="both", expand=True)
+        for row in range(8):
+            table.add(ttk.Label(table.body, text=str(row)), row, 1)
+        root.update()
+        height = table.body.grid_bbox(0, 0)[3]
+        for size in (249, 315, 400):
+            root.geometry(f"420x{size}")
+            root.update()
+            table.canvas.yview_moveto(.37)
+            self.assertEqual(table.canvas.winfo_height(), (size-table.header_height)//height*height)
+            self.assertEqual(table.canvas.canvasy(0) % height, 0)
+
     def test_reveal_opens_at_button_and_retraces_its_path(self):
         from unittest.mock import patch
         from prifus.motion import reveal_from

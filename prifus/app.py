@@ -27,7 +27,7 @@ from .overlay import Overlay
 from .scan import combine_readings, reading_parts, scan_frame
 from .palette import colors
 from .theme import configure_theme, dark_caption, dialog_shell, show_dialog
-from .widgets import ReadingHint, ThemePicker, Amount, ItemHeading, MoneyLabel, SheetPrice, Row, RowList, RowTitle, ScrollTable, TableScrollbar, ViewportTable
+from .widgets import Selector, ReadingHint, ThemePicker, Amount, ItemHeading, MoneyLabel, SheetPrice, Row, RowList, RowTitle, ScrollTable, TableScrollbar, ViewportTable
 from .windows import game_windows, watch
 
 
@@ -52,6 +52,8 @@ class App:
         self.item_images = {}
         self.requested_icons = set()
         self.icon_jobs = LifoQueue()
+        self.cached_jobs = LifoQueue()
+        self.failed_icons = set()
         self.icon_results = Queue()
         self.name = None
         self.item_id = None
@@ -92,7 +94,6 @@ class App:
         self.status = tk.StringVar(root)
         self.catalog_status = tk.StringVar(root, "Chargement du catalogue…")
         self.query = tk.StringVar(root)
-        self.catalog_count = tk.StringVar(root)
         self.item_lot = tk.StringVar(root)
 
         self.pending_sheet = None
@@ -106,8 +107,9 @@ class App:
         self.server.trace_add("write", self.server_changed)
         self.query.trace_add("write", lambda *_: self.refresh_catalog_view(reset=True))
         self.server_changed()
+        Thread(target=self.load_icons, args=(self.cached_jobs,), daemon=True).start()
         for _ in range(3):
-            Thread(target=self.load_icons, daemon=True).start()
+            Thread(target=self.load_icons, args=(self.icon_jobs,), daemon=True).start()
         self.root.after(120, self.apply_icons)
         self.root.after(30_000, self.refresh_relative_dates)
         self.run_job(lambda: load_catalog(self.data_path / "catalogue.json"), self.loaded_catalog,
@@ -290,9 +292,6 @@ class App:
         self.catalog_list.pack(fill="both", expand=True, padx=10)
         self.catalog_list.canvas.bind("<Motion>", self.queue_sheet, add="+")
         self.catalog_list.canvas.bind("<Leave>", self.queue_sheet, add="+")
-        summary = ttk.Frame(parent, style="Surface.TFrame", padding=(12, 9))
-        summary.pack(fill="x")
-        ttk.Label(summary, textvariable=self.catalog_count, style="Small.TLabel").pack(side="right")
 
     def build_favorites(self, parent):
         self.favorite_tabs = Tabs(parent, ("Liste", "Ingrédients"), self.show_favorite_tab)
@@ -336,7 +335,9 @@ class App:
     def build_totals(self, parent, headings):
         footer = ttk.Frame(parent, style="Surface.TFrame", padding=(0, 4))
         footer.pack(fill="x", side="bottom")
-        self.favorite_checks.append(self.price_switch(footer, self.favorite_best, self.refresh_favorites))
+        switch = ttk.Frame(footer, style="Surface.TFrame")
+        switch.pack(side="left", anchor="s")
+        self.favorite_checks.append(self.price_switch(switch, self.favorite_best, self.refresh_favorites))
         totals = ttk.Frame(footer, style="Surface.TFrame")
         totals.pack(side="right")
         return [self.price_line(totals, heading) for heading in headings]
@@ -420,7 +421,6 @@ class App:
         rows.sort(key=lambda row: self.seen.get(row, "") if isinstance(row, int) else self.legacy_history[row],
                   reverse=True)
         self.catalog_list.set_rows(rows, reset=reset)
-        self.catalog_count.set(f"{format_amount(len(rows))} objets" if self.catalog else "Catalogue en cours de chargement")
 
     def refresh_readings(self):
         server = self.server.get()
@@ -772,7 +772,7 @@ class App:
                         cell.grid()
                     else:
                         cell.grid_remove()
-                table.body.rowconfigure(row, minsize=56 if visible else 0)
+                table.body.rowconfigure(row, minsize=56 if visible else 0, uniform="part" if visible else "")
             table.canvas.yview_moveto(0)
             table.parts = parts
             table.entries = table.pool[:len(parts)]
@@ -1166,21 +1166,25 @@ class App:
         elif self.reader is None:
             self.status.set("Mise à jour indisponible · catalogue local conservé.")
 
-    def load_icons(self):
+    def load_icons(self, jobs):
         while True:
-            icon = self.icon_jobs.get()
+            icon = jobs.get()
             try:
-                payload = fetch_icon(self.data_path / "icones", icon)
+                payload = fetch_icon(self.data_path / "icones", icon,
+                                     cache_only=jobs is self.cached_jobs, refresh=jobs is self.icon_jobs)
             except (OSError, ValueError):
                 payload = None
-            self.icon_results.put((icon, payload))
+            if jobs is self.cached_jobs and not payload:
+                self.icon_jobs.put(icon)
+            else:
+                self.icon_results.put((icon, payload))
 
     def icon(self, item, *, full_size=False):
         if item is None or item.icon is None:
             return ""
         if item.icon not in self.requested_icons:
             self.requested_icons.add(item.icon)
-            self.icon_jobs.put(item.icon)
+            self.cached_jobs.put(item.icon)
         images = self.item_images if full_size else self.icon_images
         return images.get(item.icon, "")
 
@@ -1208,8 +1212,15 @@ class App:
                     self.icon_images[icon] = round_icon(photo.subsample(max(1, (dimension + 31) // 32)), radius=5)
                     self.item_images[icon] = photo.subsample(max(1, (dimension + 63) // 64))
                     changed = True
+                    self.failed_icons.discard(icon)
+                    continue
                 except tk.TclError:
                     pass
+            if icon not in self.failed_icons:
+                self.failed_icons.add(icon)
+                self.root.after(3000, self.icon_jobs.put, icon)
+            else:
+                self.root.after(60000, self.requested_icons.discard, icon)
         if changed:
             banner = getattr(self, "lot_banner", None)
             if banner and banner.winfo_exists():
@@ -1426,6 +1437,7 @@ class App:
             colors.use(name)
             configure_theme(self.root)
             dialog.refresh_colors()
+            selector.draw()
             for group in (server_controls, add_controls, actions):
                 for button in group.winfo_children():
                     if isinstance(button, GameButton):
@@ -1449,9 +1461,7 @@ class App:
         ttk.Label(content, text="Serveur enregistré", style="Section.TLabel").pack(anchor="w")
         server_controls = ttk.Frame(content, style="Surface.TFrame")
         server_controls.pack(fill="x", pady=(5, 3))
-        selector = ttk.Combobox(
-            server_controls, state="readonly", textvariable=selected, width=29, values=list(servers.values()),
-        )
+        selector = Selector(server_controls, dialog, list(servers.values()), selected)
         selector.pack(side="left", fill="x", expand=True)
         ttk.Label(content, textvariable=last_reading, style="Small.TLabel").pack(anchor="w", pady=(0, 10))
 
@@ -1476,7 +1486,7 @@ class App:
                 return
             canonical = servers.setdefault(key(name), name)
             added[key(canonical)] = canonical
-            selector.configure(values=list(servers.values()))
+            selector.values = list(servers.values())
             selected.set(canonical)
             new_name.set("")
             feedback.set("Serveur sélectionné. Validez pour l’utiliser.")
@@ -1508,7 +1518,7 @@ class App:
                 return
             servers.pop(key(name), None)
             added.pop(key(name), None)
-            selector.configure(values=list(servers.values()))
+            selector.values = list(servers.values())
             if key(self.server.get()) == key(name):
                 self.server.set(self.store.active_server())
             selected.set(self.server.get() or next(iter(servers.values()), ""))
@@ -1580,11 +1590,10 @@ class App:
         )
         content, actions = dialog.body, dialog.actions
         ttk.Label(content, text=f"Serveur · {server}", style="SurfaceMuted.TLabel").pack(anchor="w")
-        selection = ttk.Combobox(
-            content, state="readonly", width=46,
+        selection = Selector(
+            content, dialog, width=385,
             values=[f"{window['title']} (PID {window['process_id']})" for window in windows],
         )
-        selection.current(0)
         selection.pack(fill="x", pady=(8, 0))
 
         def choose():

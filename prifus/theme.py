@@ -125,25 +125,6 @@ def configure_theme(window):
     )
     configure_stock_field(window, style)
     style.map("TEntry", bordercolor=[("focus", colors.FOCUS), ("active", scale(colors.BORDER, 1.2))])
-    style.configure(
-        "TCombobox", background=colors.CONTROL, fieldbackground=colors.CONTROL, foreground=colors.TEXT, bordercolor=colors.BORDER,
-        lightcolor=colors.CONTROL, darkcolor=colors.CONTROL, arrowcolor=colors.MUTED, selectbackground=selection,
-        selectforeground=colors.TEXT, insertcolor=colors.TEXT, padding=(8, 5),
-    )
-    style.map(
-        "TCombobox",
-        background=[("disabled", colors.SURFACE), ("pressed", scale(colors.CONTROL, 1.4)), ("active", scale(colors.CONTROL, 1.2))],
-        fieldbackground=[("disabled", colors.SURFACE), ("focus", colors.SUNKEN), ("readonly", colors.CONTROL)],
-        bordercolor=[("focus", colors.GOLD), ("active", scale(colors.BORDER, 1.2))],
-        foreground=[("disabled", colors.DIM)],
-    )
-    window.option_add("*TCombobox*Listbox.background", colors.SUNKEN)
-    window.option_add("*TCombobox*Listbox.foreground", colors.TEXT)
-    window.option_add("*TCombobox*Listbox.selectBackground", selection)
-    window.option_add("*TCombobox*Listbox.selectForeground", colors.TEXT)
-    window.option_add("*TCombobox*Listbox.font", (family, 10))
-    window.option_add("*TCombobox*Listbox.highlightColor", colors.BORDER)
-    window.option_add("*TCombobox*Listbox.highlightBackground", colors.BORDER)
 
 
 

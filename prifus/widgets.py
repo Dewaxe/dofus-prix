@@ -5,7 +5,7 @@ from tkinter import font, ttk
 from .assets import CAPTION_FONT, NOTE_FONT, PRICE_FONT, TABLE_FONT, favorite_stars, item_gradient, rgba_image, swatch_pixels
 from .controls import box_points, rounded_box
 from .model import UNKNOWN, format_amount, relative_date
-from .palette import THEMES, colors
+from .palette import THEMES, blend, colors
 
 
 class ReadingHint:
@@ -454,8 +454,120 @@ class TableScrollbar(tk.Canvas):
                 self.create_line(8, top + 3, 8, top + size - 3, fill=colors.MUTED, width=5, capstyle="round")
 
 
+class Selector(tk.Canvas):
+    line = 31
+
+    def __init__(self, parent, dialog, values, variable=None, width=240):
+        super().__init__(parent, height=32, width=width, cursor="hand2", highlightthickness=0, takefocus=True)
+        self.dialog = dialog
+        self.values = values
+        self.value = variable or tk.StringVar(self, values[0])
+        self.popup = None
+        self.face = font.Font(root=self, font=("Montserrat Medium", -14))
+        self.value.trace_add("write", self.draw)
+        for event in ("<Map>", "<Configure>", "<FocusIn>", "<FocusOut>"):
+            self.bind(event, self.draw)
+        for event in ("<Button-1>", "<space>", "<Return>", "<Down>", "<Up>"):
+            self.bind(event, self.open)
+
+    def current(self):
+        return self.values.index(self.value.get()) if self.value.get() in self.values else -1
+
+    def draw(self, *_):
+        self.delete("all")
+        self.configure(background=colors.SURFACE)
+        width = self.winfo_width()
+        active = self.popup is not None
+        fill = blend(colors.SUNKEN, colors.TABLE_ROW, .32) if active else blend(colors.TABLE_ROW, colors.TEXT, .08)
+        edge = colors.MUTED if active or self.focus_get() == self else blend(fill, colors.TEXT, .13)
+        rounded_box(self, 1, 1, width - 1, 31, radius=4, fill=fill, outline=edge)
+        for x, y, d in ((14, 10, 1), (21, 22, -1)):
+            self.create_line(x-3, y+3*d, x, y, x+3, y+3*d, width=2, fill=colors.TEXT)
+            self.create_line(x, y, x, y+9*d, width=2, fill=colors.TEXT)
+        self.create_text(32, 16, anchor="w", text=self.value.get(), font=self.face, fill=colors.TEXT)
+        self.create_rectangle(width-30, 2, width-3, 30, fill=fill, outline="")
+        d = -3 if active else 3
+        self.create_line(width-24, 16-d, width-18, 16+d, width-12, 16-d, fill=colors.MUTED, width=2)
+
+    def open(self, event=None):
+        if not self.values or self.popup:
+            return "break"
+        self.focus_set()
+        x = self.winfo_rootx() - self.dialog.winfo_rootx()
+        y = self.winfo_rooty() - self.dialog.winfo_rooty()
+        below = self.dialog.winfo_height() - y - 32
+        self.count = min(8, len(self.values), max(1, (max(y, below)-2)//self.line))
+        height = self.count * self.line + 2
+        popup = self.popup = tk.Frame(self.dialog, background=colors.MUTED, padx=1, pady=1)
+        popup.place(x=x, y=y+31 if height <= below else y-height+1, width=self.winfo_width(), height=height)
+        self.track = TableScrollbar(popup, lambda f: self.scroll(round(f * len(self.values))))
+        if len(self.values) > self.count:
+            self.track.pack(side="right", fill="y")
+        self.listing = tk.Canvas(popup, highlightthickness=0, cursor="hand2",
+                                 background=blend(colors.SUNKEN, colors.TABLE_ROW, .32))
+        self.listing.pack(fill="both", expand=True)
+        self.active = max(0, self.current())
+        self.first = 0
+        self.move(0)
+        self.listing.bind("<Configure>", self.paint)
+        self.listing.bind("<Motion>", self.hover)
+        self.listing.bind("<Button-1>", self.choose)
+        popup.bind("<Button-1>", self.close)
+        for widget in (popup, self.listing, self.track):
+            widget.bind("<MouseWheel>", lambda e: self.scroll(self.first - round(e.delta / 120)))
+        popup.bind("<Up>", lambda _: self.move(-1))
+        popup.bind("<Down>", lambda _: self.move(1))
+        popup.bind("<Return>", self.choose)
+        popup.bind("<Escape>", self.close)
+        popup.bind("<Tab>", self.close)
+        popup.grab_set()
+        popup.focus_set()
+        self.draw()
+        return "break"
+
+    def move(self, delta):
+        self.active = min(len(self.values)-1, max(0, self.active + delta))
+        self.scroll(max(self.active-self.count+1, min(self.first, self.active)))
+
+    def scroll(self, first):
+        size = len(self.values)
+        self.first = min(size-self.count, max(0, first))
+        self.track.set(self.first/size, (self.first+self.count)/size)
+        self.paint()
+
+    def paint(self, event=None):
+        canvas = self.listing
+        canvas.delete("all")
+        for row in range(self.count):
+            index = self.first + row
+            top = row * self.line
+            if index == self.active:
+                canvas.create_rectangle(0, top, canvas.winfo_width(), top+self.line,
+                                        fill=blend(colors.TABLE_ROW, colors.TEXT, .24), outline="")
+            canvas.create_text(8, top+15, anchor="w", font=self.face, text=self.values[index],
+                               fill=colors.TEXT if index == self.active else colors.MUTED)
+
+    def hover(self, event):
+        self.active = self.first + min(self.count-1, max(0, event.y // self.line))
+        self.paint()
+
+    def choose(self, event):
+        if event.widget == self.listing:
+            self.hover(event)
+        self.value.set(self.values[self.active])
+        return self.close()
+
+    def close(self, event=None):
+        self.popup.destroy()
+        self.popup = None
+        self.dialog.grab_set()
+        self.focus_set()
+        self.draw()
+        return "break"
+
+
 class ScrollTable(ttk.Frame):
-    def __init__(self, parent, headings, *, stretch=1):
+    def __init__(self, parent, headings, *, stretch=1, whole_rows=True):
         super().__init__(parent, style="Surface.TFrame")
         self.headings = headings
         body_font = font.nametofont("TkDefaultFont", root=parent)
@@ -468,6 +580,9 @@ class ScrollTable(ttk.Frame):
         self.header = tk.Canvas(self, background=colors.SURFACE, highlightthickness=0, height=self.header_height)
         self.header.pack(fill="x")
         self.canvas.pack(side="left", fill="both", expand=True)
+        if whole_rows:
+            self.canvas.pack_forget()
+            self.bind("<Configure>", self.fit_rows)
         self.body = ttk.Frame(self.canvas, style="Surface.TFrame")
         self.content = self.canvas.create_window(0, 0, window=self.body, anchor="nw")
         self.canvas.bind("<Configure>", self.resize)
@@ -487,7 +602,15 @@ class ScrollTable(ttk.Frame):
         self.canvas.itemconfigure(self.content, width=event.width)
         self.queue_headings()
 
+    def fit_rows(self, _event=None):
+        height = self.body.grid_bbox(0, 0)[3] or 56
+        available = max(0, self.winfo_height() - self.header_height)
+        self.canvas.configure(yscrollincrement=height)
+        self.canvas.place(x=0, y=self.header_height, relwidth=1, width=-self.track.winfo_reqwidth(),
+                          height=available // height * height)
+
     def layout(self, _event):
+        self.fit_rows()
         self.canvas.configure(scrollregion=self.canvas.bbox(self.content))
         self.queue_headings()
 
@@ -574,7 +697,7 @@ class ScrollTable(ttk.Frame):
         self.canvas.yview_moveto(0)
 
     def wheel(self, event):
-        self.canvas.yview_scroll(-round(event.delta / 120 * 92), "units")
+        self.canvas.yview_scroll(-round(event.delta / 120 * 2), "units")
         return "break"
 
 
@@ -589,7 +712,7 @@ class ViewportTable(ScrollTable):
     """Keep row windows fixed and update their contents when scrolling."""
 
     def __init__(self, parent, headings, make_row, render_row):
-        super().__init__(parent, headings)
+        super().__init__(parent, headings, whole_rows=False)
         self.canvas.delete(self.content)
         self.body.destroy()
         self.make_row = make_row
@@ -867,10 +990,10 @@ class RowList(ttk.Frame):
         self.refresh()
 
     def viewport(self):
-        return max(1, self.canvas.winfo_height() - self.header_height)
+        return max(0, self.canvas.winfo_height() - self.header_height) // self.row_height * self.row_height
 
     def visible_count(self):
-        return max(1, self.viewport() // self.row_height)
+        return self.viewport() // self.row_height
 
     def max_offset(self):
         return max(0, len(self.rows) * self.row_height - self.viewport())
@@ -882,7 +1005,7 @@ class RowList(ttk.Frame):
         return "break"
 
     def row_at(self, y):
-        if y >= self.header_height:
+        if self.header_height <= y < self.header_height + self.viewport():
             index = (y - self.header_height + self.offset) // self.row_height
             if 0 <= index < len(self.rows):
                 return self.rows[index]
@@ -937,7 +1060,7 @@ class RowList(ttk.Frame):
         return "break"
 
     def scroll_to(self, fraction):
-        self.offset = round(len(self.rows) * self.row_height * fraction)
+        self.offset = round(len(self.rows) * fraction) * self.row_height
         self.hover = None
         self.refresh()
 
@@ -996,17 +1119,17 @@ class RowList(ttk.Frame):
         self.star_centers.clear()
         self.badge_regions.clear()
         self.price_regions.clear()
-        self.offset = max(0, min(self.offset, self.max_offset()))
+        self.offset = max(0, min(round(self.offset / self.row_height) * self.row_height, self.max_offset()))
         self.names.clear()
         self.layout_key = self.visible_count(), self.offset
         width = self.drawn_width = canvas.winfo_width()
-        y = self.header_height - self.offset % self.row_height
+        y = self.header_height
         start = self.offset // self.row_height
         edges = [width - 11]
         for _, column_width in reversed(self.columns):
             edges.append(edges[-1] - column_width)
         name_limit = edges[-1]
-        for key in self.rows[start:start + self.visible_count() + 2]:
+        for key in self.rows[start:start + self.visible_count()]:
             row = self.render(key)
             center = y + (self.row_height - 7) // 2
             active = key == self.selected

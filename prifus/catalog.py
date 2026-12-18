@@ -1,4 +1,5 @@
 import json
+from http.client import HTTPException
 import os
 import re
 import tempfile
@@ -147,16 +148,24 @@ def refresh_catalog(path, current_version=None):
     return catalog
 
 
-def fetch_icon(directory, icon):
+def fetch_icon(directory, icon, *, cache_only=False, refresh=False):
     path = directory / f"{icon}.png"
-    if path.exists():
+
+    def valid(data):
+        return data.startswith(b"\x89PNG\r\n\x1a\n") and data.endswith(b"IEND\xaeB`\x82")
+
+    if not refresh and path.is_file():
         image = path.read_bytes()
-    else:
+        if valid(image):
+            return image
+    if cache_only:
+        return None
+    for url in (f"{ICONS}/{icon}-64.png", f"{ANKAMA_ICONS}/{icon}.png"):
         try:
-            image = download(f"{ICONS}/{icon}-64.png", 512_000)
-        except OSError:
-            image = download(f"{ANKAMA_ICONS}/{icon}.png", 512_000)
-        if not image.startswith(b"\x89PNG\r\n\x1a\n"):
-            raise ValueError("Icône PNG invalide.")
-        write_atomic(path, image)
-    return image
+            image = download(url, 512_000)
+        except (OSError, ValueError, HTTPException):
+            continue
+        if valid(image):
+            write_atomic(path, image)
+            return image
+    raise ValueError(f"PNG invalide ou indisponible : {icon}")
