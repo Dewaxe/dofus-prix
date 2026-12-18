@@ -61,18 +61,33 @@ def main():
         post(handle, 0x231, 0, 0)  # WM_ENTERSIZEMOVE
         for i in range(1, 41):
             n = min(i, 50 - i)
-            width, height = 730 + 16*n, 650 + 7*n
+            width, height = 730 + 16 * n, 650 + 7 * n
             rect = wintypes.RECT(10, 10, 10 + width, 10 + height)
             start = perf_counter()
             post(handle, 0x8100, width, height)
             root.update()
             times.append(1000 * (perf_counter() - start))
+            assert (root.winfo_width(), root.winfo_height()) == (width, height), root.geometry()
+            assert app.pages[page].winfo_width() == app.page_frame.winfo_width()
+            assert app.pages[page].winfo_height() == app.page_frame.winfo_height() - 6
+            assert app.header.winfo_width() == width
+            if page == "Fiche":
+                assert app.heading.winfo_width() == width
+                assert app.heading.gradient.width() == width
+                assert app.table.winfo_width() == width - 24
+            elif page == "Catalogue":
+                listing = app.catalog_list
+                assert listing.drawn_width == listing.canvas.winfo_width()
+            else:
+                table = app.favorite_list
+                assert len(table.data) == 30
+                assert table.applied_widths == table.widths()
+                assert table.slots[0].controls.backdrop.winfo_width() == sum(table.widths()) - 3
         start = perf_counter()
         post(handle, 0x232, 0, 0)  # WM_EXITSIZEMOVE
         root.update()
         elapsed = 1000 * (perf_counter() - start)
         assert (root.winfo_width(), root.winfo_height()) == (width, height), root.geometry()
-        assert not getattr(root, '_resize_cover', None)
         assert app.pages[page].winfo_width() == app.page_frame.winfo_width()
         print(page, "ms median/p95/max/release", *(round(x, 2) for x in
               (median(times), quantiles(times, n=20, method="inclusive")[-1], max(times), elapsed)), flush=True)
@@ -85,7 +100,6 @@ def main():
     post(handle, 0x232, 0, 0)
     root.update()
     assert root.geometry() == f"{width}x{height}+10+10", root.geometry()
-    assert root._resize_cover is None
     controls.RemoveWindowSubclass(handle, step, 2)
     root.destroy()
     store.close()

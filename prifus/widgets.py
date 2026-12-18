@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from tkinter import font, ttk
 
 from .assets import CAPTION_FONT, NOTE_FONT, PRICE_FONT, TABLE_FONT, favorite_stars, item_gradient, rgba_image, swatch_pixels
-from .controls import rounded_box
+from .controls import box_points, rounded_box
 from .model import UNKNOWN, format_amount, relative_date
 from .palette import THEMES, colors
 
@@ -521,10 +521,11 @@ class ScrollTable(ttk.Frame):
         if self.heading_geometry == geometry:
             return
         self.heading_geometry = geometry
-        self.header.delete("all")
-        for heading, (x, width) in zip(self.headings, columns):
-            self.header.create_text(x + width // 2, self.header_height // 2, text=heading,
-                                    fill=colors.MUTED, font=self.text_font)
+        if not self.header.find_all():
+            for heading in self.headings:
+                self.header.create_text(0, 0, text=heading, fill=colors.MUTED, font=self.text_font)
+        for item, (x, width) in zip(self.header.find_all(), columns):
+            self.header.coords(item, x + width // 2, self.header_height // 2)
 
     @staticmethod
     def column_anchor(x, width, anchor):
@@ -554,7 +555,9 @@ class ScrollTable(ttk.Frame):
         if getattr(event.widget, "drawn_size", None) == size:
             return
         event.widget.drawn_size = size
-        event.widget.delete("all")
+        if event.widget.find_all():
+            event.widget.coords("all", *box_points(1, 1, event.width - 1, event.height - 1, TABLE_ROW_RADIUS))
+            return
         rounded_box(event.widget, 1, 1, event.width - 1, event.height - 1, radius=TABLE_ROW_RADIUS,
                     fill=getattr(event.widget, "row_color", colors.TABLE_ROW),
                     width=2, outline=getattr(event.widget, "row_outline", ""))
@@ -603,7 +606,7 @@ class ViewportTable(ScrollTable):
         self.row_height = max(54, 2 * self.title_font.metrics("linespace") + 22)
         self.column_widths = [max(42, self.text_font.measure(heading) + 18) for heading in headings]
         self.applied_widths = None
-        self.row_geometry = None
+        self.fixed_columns = None
         self.track.move = self.scroll_to
         self.canvas.bind("<Map>", self.refresh)
         self.canvas.configure(yscrollcommand="")
@@ -683,20 +686,6 @@ class ViewportTable(ScrollTable):
         widths[1] = max(widths[1], self.canvas.winfo_width() - sum(widths) + widths[1])
         return widths
 
-    def fit_rows(self, count, page):
-        # Absorb the remaining pixels on a full page so it fills the viewport.
-        extra = max(0, self.canvas.winfo_height() - count * self.row_height) if count == page else 0
-        geometry = count, extra
-        if self.row_geometry == geometry:
-            return
-        self.row_geometry = geometry
-        top = 0
-        for position, slot in enumerate(self.slots[:count], 1):
-            bottom = position * self.row_height + position * extra // count
-            self.canvas.coords(slot.window, 0, top)
-            self.canvas.itemconfigure(slot.window, height=bottom - top)
-            top = bottom
-
     def draw_headings(self):
         self.heading_job = None
         columns = []
@@ -708,8 +697,15 @@ class ViewportTable(ScrollTable):
 
     def position_columns(self, widths):
         table_width = sum(widths)
+        # Only the name column stretches. Anchor all following cells to
+        # the right edge so Tk can position them in a single layout pass.
+        fixed = widths[0], tuple(widths[2:]), len(self.slots)
+        reposition = self.fixed_columns != fixed
+        self.fixed_columns = fixed
         for slot in self.slots:
             self.canvas.itemconfigure(slot.window, width=table_width)
+            if not reposition:
+                continue
             edge = 0
             for column, (cell, width) in enumerate(zip(slot.cells, widths)):
                 anchor = self.cell_anchors[column]
@@ -717,6 +713,11 @@ class ViewportTable(ScrollTable):
                 options = {}
                 if isinstance(cell, tk.Canvas):
                     options = {"width": width - 14, "relheight": 1, "height": -13}
+                    if column == 1:
+                        options.update(relwidth=1, width=width - table_width - 14)
+                if column > 1:
+                    options["relx"] = 1
+                    x -= table_width
                 cell.place(x=x, rely=0.5, y=-3, anchor=anchor, **options)
                 edge += width
         self.queue_headings()
@@ -733,7 +734,6 @@ class ViewportTable(ScrollTable):
         old_size = len(self.slots)
         for _ in range(old_size, needed):
             self.add_slot()
-        self.fit_rows(needed, page)
         restore_focus = self.save_row_focus(visible) if not self.dirty and visible != self.indices else None
         for position in self.indices.keys() - visible.keys():
             slot = self.slots[position]
@@ -824,7 +824,9 @@ class RowList(ttk.Frame):
         self.track = TableScrollbar(self, self.scroll_to, top=self.header_height)
         self.canvas.pack(side="left", fill="both", expand=True)
         self.track.pack(side="right", fill="y")
-        self.canvas.bind("<Configure>", self.refresh)
+        self.layout_key = None
+        self.names = []
+        self.canvas.bind("<Configure>", self.resize)
         self.canvas.bind("<Map>", self.refresh)
         self.canvas.bind("<Motion>", self.move)
         self.canvas.bind("<Leave>", self.leave)
@@ -939,6 +941,35 @@ class RowList(ttk.Frame):
         self.hover = None
         self.refresh()
 
+    def resize(self, event):
+        # Keep the actual canvas items and hit targets in sync. A data change,
+        # scrolling, or revealing another row still goes through draw().
+        if self.pending:
+            return
+        if self.layout_key != (self.visible_count(), min(self.offset, self.max_offset())):
+            self.refresh()
+            return
+        dx = event.width - self.drawn_width
+        if dx:
+            self.drawn_width = event.width
+            self.canvas.move("right", dx, 0)
+            limit = event.width - 11 - sum(span for _, span in self.columns)
+            for box, label, name, y in self.names:
+                points = box_points(1, y + 1, event.width - 2, y + self.row_height - 7, TABLE_ROW_RADIUS)
+                self.canvas.coords(box, *points)
+                self.canvas.itemconfigure(label, text=self.fit(name, limit - 56, self.body_font))
+            self.canvas.coords(self.header_box, 0, 0, event.width, self.header_height)
+            self.canvas.coords(self.header_name, (47 + limit) // 2, self.header_height // 2)
+            for regions in (self.badge_regions, self.price_regions):
+                regions[:] = [(left + dx, right + dx, *rest) for left, right, *rest in regions]
+            self.star_centers = {key: (x + dx, y) for key, (x, y) in self.star_centers.items()}
+            self.draw_tooltip()
+        self.update_track()
+
+    def update_track(self):
+        total = max(1, len(self.rows) * self.row_height)
+        self.track.set(self.offset / total, min(1, (self.offset + self.viewport()) / total))
+
     def refresh(self, _event=None):
         if not self.pending:
             self.pending = True
@@ -947,9 +978,14 @@ class RowList(ttk.Frame):
     def fit(self, text, pixels, typeface):
         if typeface.measure(text) <= pixels:
             return text
-        while text and typeface.measure(text + "…") > pixels:
-            text = text[:-1]
-        return text + "…"
+        low, high = 0, len(text)
+        while high - low > 1:
+            mid = (low + high) // 2
+            if typeface.measure(text[:mid] + "…") <= pixels:
+                low = mid
+            else:
+                high = mid
+        return text[:low] + "…"
 
     def draw(self):
         self.pending = False
@@ -961,7 +997,9 @@ class RowList(ttk.Frame):
         self.badge_regions.clear()
         self.price_regions.clear()
         self.offset = max(0, min(self.offset, self.max_offset()))
-        width = canvas.winfo_width()
+        self.names.clear()
+        self.layout_key = self.visible_count(), self.offset
+        width = self.drawn_width = canvas.winfo_width()
         y = self.header_height - self.offset % self.row_height
         start = self.offset // self.row_height
         edges = [width - 11]
@@ -973,13 +1011,13 @@ class RowList(ttk.Frame):
             center = y + (self.row_height - 7) // 2
             active = key == self.selected
             fill = colors.ROW_HOVER if key == self.hover else colors.TABLE_ROW
-            rounded_box(canvas, 1, y + 1, width - 2, y + self.row_height - 7,
-                        radius=TABLE_ROW_RADIUS, fill=fill, width=2, outline=colors.GOLD if active else "")
+            box = rounded_box(canvas, 1, y + 1, width - 2, y + self.row_height - 7,
+                              radius=TABLE_ROW_RADIUS, fill=fill, width=2, outline=colors.GOLD if active else "")
             if row.icon:
                 canvas.create_image(24, center, image=row.icon)
-            fore = colors.TEXT
-            canvas.create_text(47, center, text=self.fit(row.name, name_limit - 56, self.body_font),
-                               anchor="w", fill=fore, font=self.body_font)
+            label = canvas.create_text(47, center, text=self.fit(row.name, name_limit - 56, self.body_font),
+                                       anchor="w", fill=colors.TEXT, font=self.body_font)
+            self.names.append((box, label, row.name, y))
             for value, edge, left in zip(row.cells, reversed(edges[:-1]), reversed(edges[1:])):
                 if isinstance(value, Amount):
                     self.draw_amount(value, edge, center)
@@ -988,25 +1026,24 @@ class RowList(ttk.Frame):
                     x = edge - 17
                     self.star_centers[key] = (x, center)
                     hovered = self.pointer and self.row_at(self.pointer[1]) == key and self.on_star(*self.pointer)
-                    canvas.create_image(x, center, image=self.stars[2 if value else 1 if hovered else 0])
+                    canvas.create_image(x, center, tags="right", image=self.stars[2 if value else 1 if hovered else 0])
                     r = self.star_radius
                     self.badge_regions.append((x - r, x + r, center - r, center + r, favorite_hint(value), False))
                 elif isinstance(value, tuple):
                     for index, (caption, badge) in enumerate(reversed(value)):
                         x = edge - 11 - 25 * index
-                        canvas.create_image(x, center, image=badge)
+                        canvas.create_image(x, center, tags="right", image=badge)
                         self.badge_regions.append((x - 11, x + 11, center - 11, center + 11, caption, False))
                 else:
-                    canvas.create_text(edge, center, text=value, anchor="e", fill=colors.MUTED, font=self.small_font)
+                    canvas.create_text(edge, center, tags="right", text=value, anchor="e", fill=colors.MUTED, font=self.small_font)
             y += self.row_height
 
-        canvas.create_rectangle(0, 0, width, self.header_height, fill=colors.SURFACE, outline="")
-        canvas.create_text((47 + name_limit) // 2, self.header_height // 2, text=self.name_heading,
+        self.header_box = canvas.create_rectangle(0, 0, width, self.header_height, fill=colors.SURFACE, outline="")
+        self.header_name = canvas.create_text((47 + name_limit) // 2, self.header_height // 2, text=self.name_heading,
                            fill=colors.MUTED, font=self.heading_font)
         for (label, span), edge in zip(self.columns, reversed(edges[:-1])):
-            canvas.create_text(edge - span // 2, self.header_height // 2, text=label, fill=colors.MUTED, font=self.heading_font)
-        total = max(1, len(self.rows) * self.row_height)
-        self.track.set(self.offset / total, min(1, (self.offset + self.viewport()) / total))
+            canvas.create_text(edge - span // 2, self.header_height // 2, tags="right", text=label, fill=colors.MUTED, font=self.heading_font)
+        self.update_track()
         self.draw_tooltip()
 
     def draw_tooltip(self):
@@ -1034,13 +1071,13 @@ class RowList(ttk.Frame):
     def draw_amount(self, amount, edge, y):
         canvas = self.canvas
         if amount.value is None:
-            canvas.create_text(edge, y, text=amount.empty, anchor="e", fill=colors.DIM, font=self.small_font)
+            canvas.create_text(edge, y, tags="right", text=amount.empty, anchor="e", fill=colors.DIM, font=self.small_font)
             return
         baseline = y - 10 if amount.note else y
         width = self.symbol.width()
-        canvas.create_image(edge - width / 2, baseline + 1, image=self.symbol)
-        canvas.create_text(edge - width - 3, baseline, text=format_amount(amount.value), anchor="e",
+        canvas.create_image(edge - width / 2, baseline + 1, tags="right", image=self.symbol)
+        canvas.create_text(edge - width - 3, baseline, tags="right", text=format_amount(amount.value), anchor="e",
                            fill=colors.TEXT if amount.market else colors.MUTED,
                            font=self.price_font)
         if amount.note:
-            canvas.create_text(edge, y + 11, text=amount.note, anchor="e", fill=colors.MUTED, font=self.small_font)
+            canvas.create_text(edge, y + 11, tags="right", text=amount.note, anchor="e", fill=colors.MUTED, font=self.small_font)

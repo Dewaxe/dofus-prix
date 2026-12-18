@@ -569,6 +569,51 @@ class ViewportTableTest(unittest.TestCase):
             root.update()
             self.assertEqual(box["style"], "Pointer.TableRow.TCheckbutton")
 
+    def test_catalog_reuses_items_and_moves_hit_targets_with_columns(self):
+        from prifus.assets import favorite_stars
+        from prifus.widgets import Row, RowList
+
+        root = self.create_root(470, 240)
+        stars = favorite_stars(root)
+        row = Row("Un nom " * 7, "", (Amount(123), True))
+        table = RowList(root, (("Prix", 100), ("Favori", 60)), lambda _: row,
+                        stars[0], stars=stars, toggle=lambda _: None)
+        table.pack(fill="both", expand=True)
+        table.set_rows([7])
+        root.update()
+        canvas = table.canvas
+        initial = canvas.find_all()
+        right = {item: canvas.coords(item)[0] for item in canvas.find_withtag("right")}
+        x, y = table.star_centers[7]
+        price = table.price_regions[0][:2]
+        for width in (671, 510, 470):
+            root.geometry(f"{width}x240+10000+10000")
+            root.update()
+            delta = width - 470
+            self.assertEqual(canvas.find_all(), initial)
+            self.assertTrue(table.on_star(x + delta, y))
+            self.assertEqual(table.price_regions[0][:2], tuple(v + delta for v in price))
+            for item, original in right.items():
+                self.assertEqual(canvas.coords(item)[0], original + delta)
+            label = table.names[0][1]
+            self.assertLessEqual(canvas.bbox(label)[2], table.price_regions[0][0])
+
+    def test_tabs_keep_their_glyphs_centered_on_resize(self):
+        from prifus.controls import Tabs
+
+        root = self.create_root(660, 240)
+        tabs = Tabs(root, ("Fiche", "Catalogue", "Favoris"), lambda _: None)
+        tabs.pack(fill="x")
+        root.update()
+        items = tabs.find_all()
+        x = tabs.coords(items[1])[0]
+        for width in (761, 805, 660):
+            root.geometry(f"{width}x240+10000+10000")
+            root.update()
+            self.assertEqual(tabs.find_all(), items)
+            self.assertAlmostEqual(tabs.coords(items[1])[0], x + width // 2 - 330)
+            self.assertEqual(tabs.at(width // 2), "Catalogue")
+
     def test_catalog_star_toggles_without_opening_or_selecting(self):
         from prifus.assets import favorite_stars
         from prifus.widgets import FavoriteButton, Row, RowList

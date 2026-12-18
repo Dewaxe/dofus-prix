@@ -20,36 +20,50 @@ def banner_title(canvas, x, y, title, typeface, anchor="center"):
     return layers
 
 
-def header_gradient(master, width, height):
-    def row(stops):
-        pixels = []
-        index = 0
-        for x in range((width + 1) // 2):
-            position = x / (width - 1)
-            while position > stops[index + 1][0]:
-                index += 1
-            left, start = stops[index]
-            right, end = stops[index + 1]
-            pixels.append(blend(start, end, (position - left) / (right - left)))
-        return "{" + " ".join(pixels + pixels[:width // 2][::-1]) + "}"
+@lru_cache(maxsize=24)
+def header_ramp(stops):
+    # Sample each theme once. The second half mirrors the first.
+    ramp = []
+    index = 0
+    for step in range(1025):
+        position = step / 2048
+        while position > stops[index + 1][0]:
+            index += 1
+        left, start = stops[index]
+        right, end = stops[index + 1]
+        ramp.append(channels(blend(start, end, (position - left) / (right - left))))
+    return ramp
 
-    image = tk.PhotoImage(master=master, width=width, height=height)
-    image.put(f"{row(colors.HEADER_TOP)} {row(colors.HEADER_STOPS)}")
-    image.tk.call(image, "copy", image, "-from", 0, 1, width, 2, "-to", 0, 1, width, height - 1)
-    image.put(row(colors.HEADER_BOTTOM), to=(0, height - 1))
-    return image
+
+def header_gradient(master, width, height):
+    half = (width + 1) // 2
+    indices = [round(x * 2048 / (width - 1)) for x in range(half)]
+
+    def row(stops):
+        ramp = header_ramp(stops)
+        pixels = [ramp[i] for i in indices]
+        return b"".join(pixels + pixels[:width // 2][::-1])
+
+    data = f"P6 {width} {height} 255\n".encode()
+    data += row(colors.HEADER_TOP) + row(colors.HEADER_STOPS) * (height - 2) + row(colors.HEADER_BOTTOM)
+    return tk.PhotoImage(master=master, data=data, format="PPM")
 
 
 def rounded_box(canvas, left, top, right, bottom, radius=3, **options):
-    radius = max(0, min(radius, (right - left) / 2, (bottom - top) / 2))
     options.setdefault("outline", "")
-    return canvas.create_polygon(
+    return canvas.create_polygon(*box_points(left, top, right, bottom, radius),
+                                 smooth=True, splinesteps=8, **options)
+
+
+def box_points(left, top, right, bottom, radius):
+    radius = max(0, min(radius, (right - left) / 2, (bottom - top) / 2))
+    return (
         left, top + radius, left, top + radius, left, top, left + radius, top,
         left + radius, top, right - radius, top, right - radius, top, right, top,
         right, top + radius, right, top + radius, right, bottom - radius, right, bottom - radius,
         right, bottom, right - radius, bottom, right - radius, bottom,
         left + radius, bottom, left + radius, bottom, left, bottom, left, bottom - radius,
-        left, bottom - radius, smooth=True, splinesteps=8, **options,
+        left, bottom - radius,
     )
 
 
@@ -110,6 +124,7 @@ class GameButton(tk.Canvas):
         self.surface_key = None
         self.backdrop = None
         self.set_label(text)
+        self.drawn_size = None
         self.bind("<Configure>", self.draw)
         self.bind("<FocusIn>", self.draw)
         self.bind("<FocusOut>", self.draw)
@@ -219,8 +234,12 @@ class GameButton(tk.Canvas):
         self.create_text(x, y, fill=colors.TEXT if self.enabled else colors.DIM, **text_options)
 
     def draw(self, _event=None):
-        self.delete("all")
         width, height = self.winfo_width(), self.winfo_height()
+        if (_event and _event.type == tk.EventType.Configure
+                and self.drawn_size == (width, height)):
+            return
+        self.drawn_size = width, height
+        self.delete("all")
         if width < 7 or height < 7:
             return
         if self.backdrop is not None:
@@ -332,6 +351,7 @@ class Tabs(tk.Canvas):
         self.font = font.Font(root=parent, family="Montserrat Medium", size=-14)
         self.widths = [tracked_width(self.font, label.upper(), TAB_SPACING) + 52 for label in self.labels]
         self.strips = {}
+        self.strip_width = 0
         self.surface_key = None
         self.bind("<Configure>", self.draw)
         self.bind("<Motion>", self.move)
@@ -351,7 +371,7 @@ class Tabs(tk.Canvas):
         self.draw()
 
     def slots(self):
-        left = (self.winfo_width() - sum(self.widths)) / 2
+        left = self.winfo_width() // 2 - sum(self.widths) / 2
         for label, width in zip(self.labels, self.widths):
             yield label, left, left + width
             left += width
@@ -389,18 +409,29 @@ class Tabs(tk.Canvas):
         if key == self.surface_key:
             return
         self.configure(cursor="hand2" if hover else "")
+        # Tab widths are fixed. Move the entire group and clip the background
+        # at the canvas edges instead of rebuilding each glyph during sizing.
+        if (self.surface_key and self.surface_key[1:] == key[1:]
+                and width <= self.strip_width):
+            tk.Canvas.move(self, "all", width // 2 - self.surface_key[0] // 2, 0)
+            self.surface_key = key
+            return
+        if width > self.strip_width:
+            self.strip_width = width + 512
+            self.strips.clear()
+        offset = self.strip_width // 2 - width // 2
         slots = []
         for label, left, right in self.slots():
             state = "active" if label == self.active else "hover" if label == hover else "inactive"
             slots.append((state, left, right))
-        if self.surface_key and self.surface_key[:2] != key[:2]:
-            self.strips.clear()
-        if key not in self.strips:
-            self.strips[key] = tab_strip(self, width, height, slots)
-        self.strip = self.strips[key]
+        strip_key = height, self.active, hover
+        if strip_key not in self.strips:
+            centered = [(state, left + offset, right + offset) for state, left, right in slots]
+            self.strips[strip_key] = tab_strip(self, self.strip_width, height, centered)
+        self.strip = self.strips[strip_key]
         self.surface_key = key
         self.delete("all")
-        self.create_image(0, 0, anchor="nw", image=self.strip)
+        self.create_image(-offset, 0, anchor="nw", image=self.strip)
         for label, (state, left, _) in zip(self.labels, slots):
             tracked_text(self, left + 26, (height - 2) // 2, label.upper(), self.font, TAB_SPACING, colors.TAB_TEXT[state])
 

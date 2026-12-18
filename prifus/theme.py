@@ -11,17 +11,20 @@ from .palette import colors, scale
 
 def configure_stock_field(window, style):
     # Keep the image names registered with ttk when switching themes.
+    # ttk tiles the centre of image elements. Cover a complete stock entry
+    # with a single tile, even on a high-DPI screen.
+    width, height = 128, 64
     faces = []
     for edge in (colors.BORDER, scale(colors.BORDER, 1.2), colors.FOCUS):
-        face = rounded_image(window, 14, 14, 5, edge)
-        inner = rounded_image(window, 12, 12, 4, colors.SUNKEN)
+        face = rounded_image(window, width, height, 5, edge)
+        inner = rounded_image(window, width - 2, height - 2, 4, colors.SUNKEN)
         window.tk.call(face, "copy", inner, "-to", 1, 1)
         faces.append(face)
     if "Stock.field" not in style.element_names():
         window.stock_faces = faces
         normal, hover, focus = faces
         style.element_create("Stock.field", "image", normal, ("focus", focus), ("active", hover),
-                             border=5, sticky="nswe")
+                             width=14, height=14, border=5, sticky="nswe")
         style.layout("Stock.TEntry", [
             ("Stock.field", {"sticky": "nswe", "children": [
                 ("Entry.padding", {"sticky": "nswe", "children": [

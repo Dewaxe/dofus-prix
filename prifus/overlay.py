@@ -3,7 +3,7 @@ import ctypes as c
 import sys
 from ctypes import wintypes as w
 
-from .chrome import window_handle, window_rect
+from .chrome import window_handle
 
 
 def bind(dll, name, result, *args):
@@ -64,19 +64,7 @@ class Overlay:
         self.x, self.y = widget.winfo_rootx(), widget.winfo_rooty()
         root = widget.winfo_toplevel()
         # DCX_CACHE without CLIPCHILDREN reads our composited client, never the desktop.
-        self.pinned = bool(root.attributes("-topmost"))
-        return self.capture_client(root.winfo_id(), window_handle(root), visible,
-                                   self.x - root.winfo_rootx(), self.y - root.winfo_rooty())
-
-    def prepare_resize(self, client, owner):
-        # No Tk calls from a Win32 subclass callback during the modal sizing loop.
-        bounds = window_rect(client)
-        self.x, self.y = bounds.left, bounds.top
-        self.width, self.height = bounds.right - self.x, bounds.bottom - self.y
-        self.pinned = bool(user.GetWindowLongW(w.HWND(owner), -20) & 8)
-        return self.capture_client(client, owner, False, 0, 0)
-
-    def capture_client(self, client, owner, visible, dx, dy):
+        client = root.winfo_id()
         source = get_dc(client, None, 2)
         if not source:
             return False
@@ -86,39 +74,23 @@ class Overlay:
             if not self.dc or not self.image or not select(self.dc, self.image):
                 return False
             if not copy(self.dc, 0, 0, self.width, self.height, source,
-                        dx, dy, 0x00CC0020):
+                        self.x - root.winfo_rootx(), self.y - root.winfo_rooty(), 0x00CC0020):
                 return False
         finally:
             release(client, source)
         # LAYERED | TRANSPARENT | NOACTIVATE | TOOLWINDOW, owned WS_POPUP.
         self.hwnd = create(0x080800A0, "STATIC", None, 0x80000000,
-                           self.x, self.y, self.width, self.height, owner, None, None, None)
+                           self.x, self.y, self.width, self.height, window_handle(root), None, None, None)
         if not self.hwnd:
             return False
+        self.pinned = bool(root.attributes("-topmost"))
         self.hidden = not visible
         return not visible or self.paint(self.dc, self.x, self.y, self.width, self.height)
 
-    def allocate(self, width, height=None):
+    def allocate(self, width):
         self.buffer = memory_dc(self.dc)
-        self.surface = bitmap(self.dc, width, height or self.height)
+        self.surface = bitmap(self.dc, width, self.height)
         return self.buffer and self.surface and select(self.buffer, self.surface)
-
-    def resize(self, rect):
-        width, height = rect.right - rect.left, rect.bottom - rect.top
-        if width <= 0 or height <= 0:
-            return False
-        if not self.buffer or width > self.capacity[0] or height > self.capacity[1]:
-            if self.buffer:
-                delete_dc(self.buffer)
-                delete(self.surface)
-            self.capacity = max(self.width, width) + 384, max(self.height, height) + 256
-            if not self.allocate(*self.capacity):
-                return False
-            stretch_mode(self.buffer, 3)  # COLORONCOLOR for interactive sizing
-        if not stretch(self.buffer, 0, 0, width, height, self.dc, 0, 0,
-                       self.width, self.height, 0x00CC0020):
-            return False
-        return self.paint(self.buffer, rect.left, rect.top, width, height)
 
     def load_pages(self, direction):
         if not self.allocate(self.width * 2):

@@ -161,12 +161,18 @@ def item_intensities(width, height):
     return bytes(data)
 
 
+@lru_cache(maxsize=16)
+def item_palette(base, light):
+    shades = (channels(blend(base, light, i / 255)) for i in range(256))
+    return tuple(map(bytes, zip(*shades)))
+
+
 def item_gradient(master, width, height):
     intensity = item_intensities(width, height)
-    shades = [channels(blend(colors.ITEM_BASE, colors.ITEM_LIGHT, i / 255)) for i in range(256)]
+    palette = item_palette(colors.ITEM_BASE, colors.ITEM_LIGHT)
     pixels = bytearray(3 * len(intensity))
-    for channel, values in enumerate(zip(*shades)):
-        pixels[channel::3] = intensity.translate(bytes(values))
+    for channel, values in enumerate(palette):
+        pixels[channel::3] = intensity.translate(values)
     data = f"P6 {width} {height} 255\n".encode() + pixels
     return tk.PhotoImage(master=master, data=data, format="PPM")
 
