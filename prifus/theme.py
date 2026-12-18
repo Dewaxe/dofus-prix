@@ -4,7 +4,7 @@ import tkinter as tk
 from ctypes import wintypes
 from tkinter import font, ttk
 
-from .assets import CAPTION_FONT, ITEM_FONT, NOTE_FONT, PRICE_FONT, checkbox_images, register_fonts, rounded_image
+from .assets import CAPTION_FONT, NOTE_FONT, PRICE_FONT, TABLE_FONT, checkbox_images, register_fonts, rounded_image
 from .controls import DialogHeader
 from .palette import colors, scale
 
@@ -74,12 +74,12 @@ def configure_theme(window):
     style.configure("Small.TLabel", background=colors.SURFACE, foreground=colors.MUTED, font=(family, 9))
     style.configure("PriceCaption.TLabel", background=colors.SURFACE, foreground=colors.MUTED, font=CAPTION_FONT)
     style.configure("PriceNote.TLabel", background=colors.SURFACE, foreground=colors.MUTED, font=NOTE_FONT)
-    for role, background, face in (("Item", colors.SURFACE, PRICE_FONT), ("Row", colors.TABLE_ROW, PRICE_FONT),
+    for role, background, face in (("Item", colors.SURFACE, PRICE_FONT), ("Row", colors.TABLE_ROW, TABLE_FONT),
                                    ("Card", colors.RAISED, (family, 16))):
         style.configure(f"{role}Market.TLabel", background=background, foreground=colors.TEXT, font=face)
         style.configure(f"{role}Estimate.TLabel", background=background, foreground=colors.MUTED, font=face)
     style.configure("TableRow.TFrame", background=colors.TABLE_ROW)
-    style.configure("TableRow.TLabel", background=colors.TABLE_ROW, font=ITEM_FONT)
+    style.configure("TableRow.TLabel", background=colors.TABLE_ROW, font=TABLE_FONT)
     style.configure("TableSmall.TLabel", background=colors.TABLE_ROW, foreground=colors.MUTED, font=("Montserrat Medium", -14))
     for role in ("TableRow.TLabel", "TableSmall.TLabel", "TableRow.TFrame", "RowMarket.TLabel", "RowEstimate.TLabel"):
         style.map(role, background=[("user1", colors.ROW_HOVER)])

@@ -480,6 +480,11 @@ class ViewportTableTest(unittest.TestCase):
                 self.assertEqual(store.theme_name(), name)
                 self.assertEqual(app.active_tab, "Fiche")
                 self.assertTrue(app.best.get())
+                caption = next(w for w in app.best_check.master.winfo_children() if isinstance(w, ttk.Label))
+                self.assertEqual(str(caption["foreground"]), colors.GOLD)
+                app.best.set(False)
+                self.assertEqual(str(caption["foreground"]), colors.MUTED)
+                app.best.set(True)
                 self.assertTrue(app.heading.winfo_ismapped())
                 self.assertFalse(errors, errors)
 

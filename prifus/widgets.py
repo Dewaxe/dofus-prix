@@ -2,7 +2,7 @@ import tkinter as tk
 from dataclasses import dataclass
 from tkinter import font, ttk
 
-from .assets import CAPTION_FONT, ITEM_FONT, NOTE_FONT, PRICE_FONT, favorite_stars, item_gradient, rgba_image, swatch_pixels
+from .assets import CAPTION_FONT, NOTE_FONT, PRICE_FONT, TABLE_FONT, favorite_stars, item_gradient, rgba_image, swatch_pixels
 from .controls import rounded_box
 from .model import UNKNOWN, format_amount, relative_date
 from .palette import THEMES, colors
@@ -558,8 +558,8 @@ class ViewportTable(ScrollTable):
         self.offset = 0.0
         self.draw_job = None
         self.dirty = True
-        self.title_font = font.Font(root=parent, font=ITEM_FONT)
-        self.price_font = font.Font(root=parent, font=PRICE_FONT)
+        self.title_font = font.Font(root=parent, font=TABLE_FONT)
+        self.price_font = font.Font(root=parent, font=TABLE_FONT)
         self.row_height = max(54, 2 * self.title_font.metrics("linespace") + 22)
         self.column_widths = [max(42, self.text_font.measure(heading) + 18) for heading in headings]
         self.applied_widths = None
@@ -763,8 +763,8 @@ class RowList(ttk.Frame):
         self.offset = 0
         self.pending = False
         self.canvas = tk.Canvas(self, background=colors.SURFACE, highlightthickness=0, takefocus=True)
-        self.body_font = font.Font(root=parent, font=ITEM_FONT)
-        self.price_font = font.Font(root=parent, font=PRICE_FONT)
+        self.body_font = font.Font(root=parent, font=TABLE_FONT)
+        self.price_font = font.Font(root=parent, font=TABLE_FONT)
         self.small_font = font.Font(root=parent, font=NOTE_FONT)
         self.heading_font = font.Font(root=parent, family="Montserrat Medium", size=-14)
         self.columns = [(label, max(width, self.heading_font.measure(label) + 14)) for label, width in columns]

@@ -348,6 +348,13 @@ class App:
         check.pack(side="left")
         caption = ttk.Label(parent, text="Afficher les meilleurs prix", style="SurfaceMuted.TLabel", cursor="hand2")
         caption.pack(side="left", padx=5)
+
+        def sync_caption(*_):
+            caption.configure(foreground=colors.GOLD if variable.get() else colors.MUTED)
+
+        sync_caption()
+        trace = variable.trace_add("write", sync_caption)
+        caption.bind("<Destroy>", lambda _: variable.trace_remove("write", trace))
         caption.bind("<Button-1>", lambda _: check.invoke())
         for widget in (caption, check):
             widget.hint = ReadingHint(widget, show_date=False)
@@ -587,7 +594,7 @@ class App:
             caption = "Recette indisponible" if recipe is None else f"{count} ingrédient" + ("s" if count != 1 else "")
             self.heading.prices = [self.item_market, *self.cost_labels]
             self.update_craft_totals(price, full, recipe, parts)
-        self.heading.show(name, " · ".join(metadata), caption)
+        self.heading.show(name, " • ".join(metadata), caption)
         if parts:
             self.table.grid()
         else:

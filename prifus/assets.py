@@ -14,6 +14,7 @@ ASSETS = Path(__file__).with_name("assets")
 APP_ICON = ASSETS / "icons" / "prifus.ico"
 
 # Pixel sizes keep Canvas and ttk text aligned at the same Windows scaling.
+TABLE_FONT = ("Montserrat SemiBold", -15)
 ITEM_FONT = ("Montserrat SemiBold", -16)
 PRICE_FONT = ("Montserrat SemiBold", -16)
 CAPTION_FONT = ("Montserrat Medium", -15)
