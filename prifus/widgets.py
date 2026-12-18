@@ -481,10 +481,7 @@ class Selector(tk.Canvas):
         fill = blend(colors.SUNKEN, colors.TABLE_ROW, .32) if active else blend(colors.TABLE_ROW, colors.TEXT, .08)
         edge = colors.MUTED if active or self.focus_get() == self else blend(fill, colors.TEXT, .13)
         rounded_box(self, 1, 1, width - 1, 31, radius=4, fill=fill, outline=edge)
-        for x, y, d in ((14, 10, 1), (21, 22, -1)):
-            self.create_line(x-3, y+3*d, x, y, x+3, y+3*d, width=2, fill=colors.TEXT)
-            self.create_line(x, y, x, y+9*d, width=2, fill=colors.TEXT)
-        self.create_text(32, 16, anchor="w", text=self.value.get(), font=self.face, fill=colors.TEXT)
+        self.create_text(9, 16, anchor="w", text=self.value.get(), font=self.face, fill=colors.TEXT)
         self.create_rectangle(width-30, 2, width-3, 30, fill=fill, outline="")
         d = -3 if active else 3
         self.create_line(width-24, 16-d, width-18, 16+d, width-12, 16-d, fill=colors.MUTED, width=2)
