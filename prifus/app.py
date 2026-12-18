@@ -82,7 +82,10 @@ class App:
         root.protocol("WM_DELETE_WINDOW", self.close)
         colors.use(store.theme_name())
         configure_theme(root)
-        self.load_theme_assets()
+        self.ui_icons = load_icons(root)
+        self.stars = favorite_stars(root)
+        self.currency = self.ui_icons["kamas-compact"]
+        self.large_currency = self.ui_icons["kamas"]
 
         self.server = tk.StringVar(root, store.active_server())
         self.server_caption = tk.StringVar(root)
@@ -123,7 +126,7 @@ class App:
                 return
         self.root.deiconify()
 
-    def build_layout(self, favorite_tab="Liste"):
+    def build_layout(self):
         self.header = tk.Canvas(self.root, width=1, height=46, background=colors.WINE, highlightthickness=0, borderwidth=0)
         self.header.pack(fill="x")
         self.header_image = None
@@ -169,17 +172,18 @@ class App:
         status = ttk.Label(footer, textvariable=self.status, style="Footer.Small.TLabel", wraplength=430, justify="left")
         status.pack(side="left", fill="x", expand=True)
         status.bind("<Configure>", lambda event: status.configure(wraplength=max(100, event.width)))
-        tk.Frame(self.root, height=1, background=colors.BORDER).pack(side="bottom", fill="x")
+        self.footer_border = tk.Frame(self.root, height=1, background=colors.BORDER)
+        self.footer_border.pack(side="bottom", fill="x")
 
-        page_frame = ttk.Frame(self.root, padding=(0, 0, 0, 6))
-        page_frame.pack(fill="both", expand=True)
+        self.page_frame = ttk.Frame(self.root, padding=(0, 0, 0, 6))
+        self.page_frame.pack(fill="both", expand=True)
         self.pages = {
-            label: ttk.Frame(page_frame, style="Surface.TFrame")
+            label: ttk.Frame(self.page_frame, style="Surface.TFrame")
             for label in pages
         }
         self.build_comparison(self.pages["Fiche"])
         self.build_catalog(self.pages["Catalogue"])
-        self.build_favorites(self.pages["Favoris"], favorite_tab)
+        self.build_favorites(self.pages["Favoris"])
 
     def draw_header(self, _event=None):
         width, height = self.header.winfo_width(), self.header.winfo_height()
@@ -290,7 +294,7 @@ class App:
         summary.pack(fill="x")
         ttk.Label(summary, textvariable=self.catalog_count, style="Small.TLabel").pack(side="right")
 
-    def build_favorites(self, parent, favorite_tab):
+    def build_favorites(self, parent):
         self.favorite_tabs = Tabs(parent, ("Liste", "Ingrédients"), self.show_favorite_tab)
         self.favorite_tabs.pack(fill="x")
         viewport = ttk.Frame(parent)
@@ -300,6 +304,7 @@ class App:
             for label in ("Liste", "Ingrédients")
         }
         self.favorite_best = tk.BooleanVar(parent)
+        self.favorite_checks = []
         listing = self.favorite_pages["Liste"]
         self.favorite_list = ViewportTable(
             listing, ("", "Nom", "Prix", "Prix du craft", "Exclure"),
@@ -319,7 +324,7 @@ class App:
         self.favorite_empty.pack(side="bottom", anchor="w", pady=6)
         self.favorite_recipe_empty = ttk.Label(recipes, style="SurfaceMuted.TLabel")
         self.favorite_recipe_empty.pack(side="bottom", anchor="w", pady=6)
-        self.show_favorite_tab(favorite_tab)
+        self.show_favorite_tab("Liste")
 
     def show_favorite_tab(self, label):
         if label == self.favorite_tab:
@@ -331,7 +336,7 @@ class App:
     def build_totals(self, parent, headings):
         footer = ttk.Frame(parent, style="Surface.TFrame", padding=(0, 4))
         footer.pack(fill="x", side="bottom")
-        self.price_switch(footer, self.favorite_best, self.refresh_favorites)
+        self.favorite_checks.append(self.price_switch(footer, self.favorite_best, self.refresh_favorites))
         totals = ttk.Frame(footer, style="Surface.TFrame")
         totals.pack(side="right")
         return [self.price_line(totals, heading) for heading in headings]
@@ -355,6 +360,7 @@ class App:
             caption.configure(foreground=colors.GOLD if variable.get() else colors.MUTED)
 
         sync_caption()
+        check.sync_caption = sync_caption
         trace = variable.trace_add("write", sync_caption)
         caption.bind("<Destroy>", lambda _: variable.trace_remove("write", trace))
         caption.bind("<Button-1>", lambda _: check.invoke())
@@ -384,7 +390,8 @@ class App:
         actions.grid(row=1, column=0, sticky="ew", padx=12, pady=8)
         self.best = tk.BooleanVar(parent)
         self.best_check = self.price_switch(actions, self.best, lambda: self.display(self.name, self.item_id))
-        GameButton(actions, "Voir les prix", lambda: self.open_prices((self.name, self.item_id))).pack(side="right")
+        self.prices_button = GameButton(actions, "Voir les prix", lambda: self.open_prices((self.name, self.item_id)))
+        self.prices_button.pack(side="right")
         self.comparison.rowconfigure(2, weight=1)
         self.table = self.build_ingredient_table(self.comparison)
         self.table.grid(row=2, column=0, sticky="nsew", padx=12)
@@ -666,6 +673,7 @@ class App:
             active = event.type == tk.EventType.Enter
             color = colors.ROW_HOVER if active else colors.TABLE_ROW
             entry.field.state(["user1" if active else "!user1"])
+            entry.backdrop.hovered = active
             entry.backdrop.row_color = color
             entry.backdrop.itemconfigure("all", fill=color)
             for cell in cells:
@@ -814,10 +822,17 @@ class App:
         close.pack(side="right")
         dialog.bind("<Button-1>", dialog.dismiss)
         shade.bind("<Button-1>", dialog.dismiss)
+        prepared_theme = colors.name
         gradient = item_gradient(banner, 318, 76)
         rows = self.build_lots(frame)
 
         def show(part, icon):
+            nonlocal gradient
+            if prepared_theme != colors.name:
+                dialog.refresh_colors()
+                close.refresh_colors()
+                banner.configure(background=colors.SURFACE)
+                gradient = item_gradient(banner, 318, 76)
             for window in (host, shade):
                 window.attributes("-topmost", self.root.attributes("-topmost"))
             self.lot_frame = frame
@@ -993,9 +1008,11 @@ class App:
         selected = self.favorite_selection == entry.data[:2]
         color = colors.ROW_HOVER if entry.hovered else colors.TABLE_ROW
         entry.backdrop.row_color = color
+        entry.backdrop.hovered = entry.hovered
         entry.backdrop.row_outline = colors.GOLD if selected else ""
         entry.backdrop.itemconfigure("all", fill=color, outline=entry.backdrop.row_outline)
-        for cell in (entry.icon, entry.title, entry.price, entry.craft):
+        entry.icon.state(["user1" if entry.hovered else "!user1"])
+        for cell in (entry.title, entry.price, entry.craft):
             cell.configure(background=color)
         entry.checkbox.state(["user1" if entry.hovered else "!user1"])
 
@@ -1211,43 +1228,35 @@ class App:
             self.catalog_list.refresh()
         self.root.after(120, self.apply_icons)
 
-    def load_theme_assets(self):
-        self.layout_theme = colors.name
-        self.ui_icons = load_icons(self.root)
-        self.stars = favorite_stars(self.root)
-        self.currency = self.ui_icons["kamas-compact"]
-        self.large_currency = self.ui_icons["kamas"]
+    def refresh_page_colors(self):
+        # Keep Tk image names stable for buttons and catalogue badges.
+        for key, source in load_icons(self.root).items():
+            self.root.tk.call(self.ui_icons[key], "copy", source, "-compositingrule", "set")
+        for target, source in zip(self.stars, favorite_stars(self.root)):
+            self.root.tk.call(target, "copy", source, "-compositingrule", "set")
 
-    def rebuild_layout(self):
-        page, favorite = self.active_tab, self.favorite_tab
-        best, favorite_best = self.best.get(), self.favorite_best.get()
-        selected, offset = self.catalog_list.selected, self.catalog_list.offset
-        capture, refresh = self.capture_button.enabled, self.refresh_button.enabled
-        for widget in self.root.pack_slaves():
-            widget.destroy()
-        for window, _ in self.prepared.values():
-            window.destroy()
-        self.prepared.clear()
-        self.pending_sheet = None
-        self.load_theme_assets()
-        self.queue_preparation()
-        self.active_tab = self.favorite_tab = None
-        self.build_layout(favorite)
-        self.best.set(best)
-        self.favorite_best.set(favorite_best)
-        if self.custom_header:
-            bind_window_drag(self.root, self.header)
-            self.update_maximize_button()
-        if self.reader is not None:
-            self.capture_button.set_label("Arrêter la lecture", primary=False)
-        self.capture_button.set_enabled(capture)
-        self.refresh_button.set_enabled(refresh)
-        self.catalog_list.selected, self.catalog_list.offset = selected, offset
-        self.refresh_favorites()
-        self.refresh_catalog_view()
-        self.show_page(page)
-        if self.name:
-            self.display(self.name, self.item_id)
+        self.header.configure(background=colors.WINE)
+        self.header_image = None
+        for button in (self.settings_button, self.pin_button, *self.window_actions):
+            button.configure(background=colors.WINE)
+        self.draw_header()
+        self.footer_border.configure(background=colors.BORDER)
+        self.capture_button.refresh_colors(colors.BACKGROUND)
+        self.refresh_button.refresh_colors()
+        self.prices_button.refresh_colors()
+        for check in (self.best_check, *self.favorite_checks):
+            check.sync_caption()
+        self.tabs.refresh_colors()
+        self.favorite_tabs.refresh_colors()
+        self.catalog_search.refresh_colors()
+        self.catalog_list.canvas.configure(background=colors.SURFACE)
+        self.catalog_list.track.refresh_colors()
+        self.catalog_list.refresh()
+        self.heading.refresh_colors()
+        for price in (self.item_market, *self.cost_labels):
+            price.refresh_colors()
+        for table in (self.table, self.favorite_list, self.favorite_recipe_list):
+            table.refresh_colors()
 
     def cancel_preparation(self, event):
         if event.widget is self.root and self.prepare_job:
@@ -1354,7 +1363,16 @@ class App:
         close = GameButton(dialog.actions, "Fermer", dialog.close)
         close.pack(side="right")
 
+        prepared_theme = colors.name
+
         def show():
+            if prepared_theme != colors.name:
+                guide.configure(background=colors.SURFACE)
+                for tag in ("title", "accent"):
+                    guide.tag_configure(tag, foreground=colors.GOLD)
+                track.refresh_colors()
+                close.refresh_colors()
+                dialog.refresh_colors()
             content.configure(width=min(650, self.root.winfo_width() - 70),
                               height=min(600, self.root.winfo_height() - 165))
             dialog.open(guide, origin=self.help_button)
@@ -1370,13 +1388,13 @@ class App:
         pending = None
         accepted = False
 
-        def rebuild():
+        def repaint():
             nonlocal pending
             pending = None
-            if self.layout_theme != colors.name:
-                self.rebuild_layout()
-                dialog.lift()
-            dialog.previous_focus = self.settings_button
+            try:
+                self.refresh_page_colors()
+            finally:
+                self.page_frame.pack(fill="both", expand=True)
 
         def before_close():
             if not dialog.foreground_motion:
@@ -1384,37 +1402,38 @@ class App:
             if pending:
                 dialog.after_cancel(pending)
             if not accepted and colors.name != original:
+                self.page_frame.pack_forget()
                 colors.use(original)
                 configure_theme(self.root)
-            rebuild()
+            if pending or not accepted:
+                repaint()
             self.root.update_idletasks()
             dialog.motion = reveal_from(dialog, self.settings_button, foreground=True)
 
-        dialog.foreground_motion = False
         dialog.before_close = before_close
 
         def preview(name):
             nonlocal pending
             if dialog.closing:
                 return
-            # Finish the reveal before destroying its origin and the previous focus target.
+            # The opening snapshot still contains the previous palette.
             cancel(dialog)
             dialog.render_motion(1)
-            dialog.previous_focus = None
             dialog.foreground_motion = True
+            # Ttk redraws every mapped stock field on a style change, even
+            # behind the full-screen settings panel. Keep all widgets alive.
+            self.page_frame.pack_forget()
             colors.use(name)
             configure_theme(self.root)
             dialog.refresh_colors()
             for group in (server_controls, add_controls, actions):
                 for button in group.winfo_children():
                     if isinstance(button, GameButton):
-                        button.configure(background=colors.SURFACE)
-                        button.surface_key = None
-                        button.draw()
+                        button.refresh_colors()
             # Paint the preview first and coalesce rapid keyboard selections.
             if pending:
                 dialog.after_cancel(pending)
-            pending = dialog.after_idle(rebuild)
+            pending = dialog.after_idle(repaint)
 
         content, actions = dialog.body, dialog.actions
         ttk.Label(content, text="Choix du thème", style="Section.TLabel").pack(anchor="w")

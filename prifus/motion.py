@@ -68,9 +68,10 @@ def reveal_from(dialog, button, *, foreground=False):
 
     layer = dialog._overlay = Overlay.capture(dialog if foreground else root)
     if layer and foreground:
-        # After a theme rebuild the old background is stale. Animate the
+        # After a palette change the old background is stale. Animate the
         # settings snapshot while Tk paints the new page once underneath.
         clip_view(dialog, (0, 0, 0, 0))
+
     elif layer:
         clip_view(dialog)
 

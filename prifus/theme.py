@@ -40,8 +40,10 @@ def configure_theme(window):
     window.configure(background=colors.SURFACE)
     register_fonts()
     family = "Open Sans SemiBold"
-    font.nametofont("TkDefaultFont", root=window).configure(family=family, size=10)
-    font.nametofont("TkTextFont", root=window).configure(family=family, size=10)
+    for name in ("TkDefaultFont", "TkTextFont"):
+        face = font.nametofont(name, root=window)
+        if face["family"] != family or face["size"] != 10:
+            face.configure(family=family, size=10)
     style = ttk.Style(window)
     if style.theme_use() != "clam":
         style.theme_use("clam")

@@ -120,6 +120,11 @@ class GameButton(tk.Canvas):
         self.bind("<Return>", self.keyboard)
         self.bind("<space>", self.keyboard)
 
+    def refresh_colors(self, background=None):
+        self.configure(background=background or colors.SURFACE)
+        self.surface_key = None
+        self.draw()
+
     def set_label(self, text, *, primary=None):
         self.text = text.upper()
         if primary is not None:
@@ -335,6 +340,12 @@ class Tabs(tk.Canvas):
         self.bind("<Left>", lambda _: self.step(-1))
         self.bind("<Right>", lambda _: self.step(1))
 
+    def refresh_colors(self):
+        self.configure(background=colors.TAB_BACKGROUND)
+        self.strips.clear()
+        self.surface_key = None
+        self.draw()
+
     def set_active(self, label):
         self.active = label
         self.draw()
@@ -421,6 +432,12 @@ class SearchBox(tk.Canvas):
         trace = self.variable.trace_add("write", self.draw)
         self.bind("<Destroy>", lambda _: self.variable.trace_remove("write", trace))
 
+    def refresh_colors(self):
+        self.configure(background=colors.SURFACE)
+        self.entry.configure(background=colors.SUNKEN)
+        self.placeholder.configure(background=colors.SUNKEN, foreground=colors.MUTED)
+        self.draw()
+
     def set_hover(self, hover):
         self.hover = hover
         self.draw()
@@ -499,6 +516,7 @@ class InlineDialog(tk.Frame):
         self.root = root
         self.on_dismiss = on_dismiss
         self.before_close = None
+        self.foreground_motion = False
         self.panel = ttk.Frame(self, style="Surface.TFrame")
         self.panel.place(relx=.5, rely=.5, anchor="center")
         self.header = DialogHeader(self.panel, title, radius=10, item_header=item_header)
@@ -587,12 +605,21 @@ class InlineDialog(tk.Frame):
         if self.before_close:
             self.before_close()
         if self.motion:
-            start = self.progress
-            animate(self, lambda t: self.render_motion(start * (1 - t)),
-                    lambda: finish_dialog(self, lambda: self.finish_close(callback)),
-                    duration=max(.04, .21 * start))
+            if self.foreground_motion:
+                # Allow Win32 expose events and Tk paint callbacks to finish
+                # beneath the opaque snapshot before starting the timer.
+                self.after_idle(lambda: self.after(16, lambda: self.after_idle(self.animate_close, callback)))
+                return
+            self.animate_close(callback)
         else:
             self.finish_close(callback)
+
+    def animate_close(self, callback):
+        start = self.progress
+        duration = .14 if self.foreground_motion else .21
+        animate(self, lambda t: self.render_motion(start * (1 - t)),
+                lambda: finish_dialog(self, lambda: self.finish_close(callback)),
+                duration=max(.04, duration * start))
 
     def finish_close(self, callback):
         for sequence, command in self.bindings.items():

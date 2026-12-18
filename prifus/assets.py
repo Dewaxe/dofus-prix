@@ -3,7 +3,7 @@ import struct
 import sys
 import tkinter as tk
 import zlib
-from functools import cache
+from functools import cache, lru_cache
 from math import exp
 from pathlib import Path
 
@@ -141,19 +141,29 @@ def round_icon(image, radius=4):
     return image
 
 
-def item_gradient(master, width, height):
+@lru_cache(maxsize=6)
+def item_intensities(width, height):
     # Elliptical glow anchored at the bottom left, fading to zero at both far edges.
     def falloff(distance, decay):
         edge = exp(-decay)
         return (exp(-decay * distance ** 2) - edge) / (1 - edge)
 
-    shades = [channels(blend(colors.ITEM_BASE, colors.ITEM_LIGHT, i / 255)) for i in range(256)]
     horizontal = [falloff(x / (width - 1), 3.2) for x in range(width)]
-    data = bytearray(f"P6 {width} {height} 255\n".encode())
+    data = bytearray()
     for y in range(height):
         intensity = 255 * falloff(1 - y / (height - 1), 6)
-        data.extend(b"".join(shades[round(intensity * weight)] for weight in horizontal))
-    return tk.PhotoImage(master=master, data=bytes(data), format="PPM")
+        data.extend(round(intensity * weight) for weight in horizontal)
+    return bytes(data)
+
+
+def item_gradient(master, width, height):
+    intensity = item_intensities(width, height)
+    shades = [channels(blend(colors.ITEM_BASE, colors.ITEM_LIGHT, i / 255)) for i in range(256)]
+    pixels = bytearray(3 * len(intensity))
+    for channel, values in enumerate(zip(*shades)):
+        pixels[channel::3] = intensity.translate(bytes(values))
+    data = f"P6 {width} {height} 255\n".encode() + pixels
+    return tk.PhotoImage(master=master, data=data, format="PPM")
 
 
 @cache

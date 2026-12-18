@@ -467,6 +467,11 @@ class ViewportTableTest(unittest.TestCase):
             app.open_item("Arc", None)
             app.best_check.invoke()
             root.update()
+            heading = app.heading
+            field = app.table.entries[0].field
+            field.delete(0, "end")
+            field.insert(0, "2")
+            root.update()
             for name in ("Standard", "Bonta", "Emerald Mine", "Brakmar"):
                 app.settings()
                 dialog = root.grab_current()
@@ -482,6 +487,12 @@ class ViewportTableTest(unittest.TestCase):
                 root.update()
                 self.assertEqual(store.theme_name(), name)
                 self.assertEqual(app.active_tab, "Fiche")
+                self.assertIs(app.header, header)
+                self.assertIs(app.heading, heading)
+                self.assertIs(app.table.entries[0].field, field)
+                self.assertEqual(field.get(), "2")
+                self.assertEqual(heading.itemcget(heading.lot, "fill"), colors.MUTED)
+                self.assertEqual(app.table.entries[0].backdrop.row_color, colors.TABLE_ROW)
                 self.assertTrue(app.best.get())
                 caption = next(w for w in app.best_check.master.winfo_children() if isinstance(w, ttk.Label))
                 self.assertEqual(str(caption["foreground"]), colors.GOLD)

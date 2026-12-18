@@ -103,6 +103,15 @@ class ItemHeading(tk.Canvas):
         self.gradient = None
         self.bind("<Configure>", lambda _: self.layout())
 
+    def refresh_colors(self):
+        self.configure(background=colors.SURFACE)
+        self.itemconfigure(self.lot, fill=colors.MUTED)
+        self.favorite.configure(background=colors.SURFACE)
+        self.favorite.stars = favorite_stars(self, self.title_font.metrics("ascent"))
+        self.favorite.paint()
+        self.gradient = None
+        self.layout()
+
     def show(self, title, metadata, recipe):
         for slot, text in zip((self.title, self.metadata, self.recipe), (title, metadata, recipe)):
             self.itemconfigure(slot, text=text)
@@ -210,6 +219,12 @@ class SheetPrice(tk.Canvas):
         self.value = self.create_text(self.bbox(self.caption)[2] + 9, center, anchor="w", font=self.face)
         self.icon = self.create_image(0, center, anchor="w")
         self.displayed_amount = None
+
+    def refresh_colors(self):
+        self.itemconfigure(self.caption, fill=colors.MUTED)
+        if self.displayed_amount:
+            style = self.displayed_amount[-1] or "ItemMarket.TLabel"
+            self.itemconfigure(self.value, fill=ttk.Style(self).lookup(style, "foreground"))
 
     def show(self, amount, *, prefix="", empty=UNKNOWN, signed=False, date=None, style=None):
         if date != self.hint.date:
@@ -330,6 +345,11 @@ class RowPrices(tk.Canvas):
         self.bind("<Motion>", self.hover)
         self.bind("<Configure>", self.position_amounts)
 
+    def refresh_colors(self):
+        for index, amount in enumerate(self.amounts):
+            if index or amount.value is None or (not self.tint and not amount.market):
+                self.itemconfigure(self.lines[index][0], fill=colors.MUTED)
+
     def show(self, primary, alternative=None, *, tint=None):
         amounts = (primary, alternative) if alternative is not None else (primary,)
         if amounts == self.amounts and self.tint == tint:
@@ -421,6 +441,10 @@ class TableScrollbar(tk.Canvas):
             fraction = (event.y - self.top - self.drag_origin) / travel
             self.move(max(0, min(1, fraction)) * (1 - (self.last - self.first)))
 
+    def refresh_colors(self):
+        self.configure(background=colors.SURFACE)
+        self.draw()
+
     def draw(self, _event=None):
         self.delete("all")
         if self.last - self.first < 1:
@@ -475,6 +499,22 @@ class ScrollTable(ttk.Frame):
         self.heading_job = None
         columns = tuple(self.body.grid_bbox(column, 0)[:3:2] for column in range(len(self.headings)))
         self.paint_headings(columns)
+
+    def refresh_colors(self):
+        self.canvas.configure(background=colors.SURFACE)
+        self.track.refresh_colors()
+        self.header.configure(background=colors.SURFACE)
+        self.header.itemconfigure("all", fill=colors.MUTED)
+        for backdrop in self.backdrops.values():
+            self.refresh_backdrop(backdrop)
+
+    @staticmethod
+    def refresh_backdrop(backdrop):
+        hovered = getattr(backdrop, "hovered", False)
+        backdrop.configure(background=colors.SURFACE)
+        backdrop.row_color = colors.ROW_HOVER if hovered else colors.TABLE_ROW
+        backdrop.row_outline = colors.GOLD if getattr(backdrop, "row_outline", "") else ""
+        backdrop.itemconfigure("all", fill=backdrop.row_color, outline=backdrop.row_outline)
 
     def paint_headings(self, columns):
         geometry = columns, self.header.winfo_width()
@@ -610,6 +650,17 @@ class ViewportTable(ScrollTable):
     def add_price(self, symbol, row, column):
         cell = RowPrices(self.body, symbol, self.price_font, self.text_font)
         return self.add(cell, row, column, "e")
+
+    def refresh_colors(self):
+        super().refresh_colors()
+        for slot in self.slots:
+            entry = slot.controls
+            self.refresh_backdrop(entry.backdrop)
+            for cell in slot.cells:
+                if isinstance(cell, tk.Canvas):
+                    cell.configure(background=entry.backdrop.row_color)
+                if isinstance(cell, RowPrices):
+                    cell.refresh_colors()
 
     def add_slot(self):
         self.body = ttk.Frame(self.canvas, style="Surface.TFrame")
