@@ -62,8 +62,8 @@ def button_colors(base, *, primary=False):
         "pressed": scale(base, 1.4), "disabled": hsl(base, .7, .7),
     }
     return {
-        state: (scale(color, 1.06), color, scale(color, .88),
-                scale(color, .65 if primary else 1.4))
+        state: (scale(color, .90), color, scale(color, .89),
+                blend(color, "#ffffff", .25 if primary else .21))
         for state, color in states.items()
     }
 
@@ -74,7 +74,7 @@ class Palette:
 
     def use(self, name):
         self.name = name if name in THEMES else DEFAULT_THEME
-        self.WINE, self.STAR, self.BACKGROUND, self.GOLD, self.PRIMARY = THEMES[self.name]
+        self.WINE, _, self.BACKGROUND, self.GOLD, self.PRIMARY = THEMES[self.name]
         self.TEXT = "#FFFFFF"
         self.POSITIVE = "#a9d57d"
         self.NEGATIVE = "#f48e85"
@@ -82,6 +82,9 @@ class Palette:
         (self.SURFACE, self.TABLE_ROW, self.SUNKEN, self.CONTROL, self.HEADER_EDGE,
          self.TAB_BACKGROUND, self.TAB_BOTTOM, self.ITEM_BASE, self.ITEM_LIGHT,
          self.ITEM_HEADER, self.MUTED) = PANEL_COLORS[self.name]
+        self.STAR = scale(self.TABLE_ROW, .65)
+        self.GEAR = blend(self.ITEM_HEADER, self.TEXT, .48)
+        self.WINDOW_ICON = blend(self.HEADER_EDGE, self.TEXT, .48)
         self.RAISED = self.TABLE_ROW
         self.DIM = self.MUTED
         self.BORDER = blend(self.SURFACE, self.MUTED, .24)

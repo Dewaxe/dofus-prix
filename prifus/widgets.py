@@ -92,11 +92,14 @@ class ItemHeading(tk.Canvas):
         self.backdrop = self.create_image(0, 0, anchor="nw")
         self.art = self.create_image(48, 45)
         self.title = self.create_text(96, 9, anchor="nw", font=heading, fill=colors.TEXT)
-        self.metadata = self.create_text(96, 0, anchor="nw", font="TkDefaultFont", fill=colors.TEXT)
-        self.recipe = self.create_text(96, 0, anchor="nw", font=style.lookup("Small.TLabel", "font"),
+        self.metadata = self.create_text(96, 0, anchor="nw", font=("Montserrat Medium", -15), fill=colors.TEXT)
+        self.recipe = self.create_text(96, 0, anchor="nw", font=("Montserrat Medium", -14),
                                        fill=colors.TEXT)
         self.title_font = heading
         self.favorite = FavoriteButton(self, favorite_stars(self, heading.metrics("ascent")), command)
+        self.prices = []
+        self.note = ""
+        self.lot = self.create_text(0, 0, anchor="e", font=("Montserrat Medium", -13), fill=colors.MUTED)
         self.gradient = None
         self.bind("<Configure>", lambda _: self.layout())
 
@@ -110,8 +113,10 @@ class ItemHeading(tk.Canvas):
         if width < 2:
             return
         size = self.favorite.winfo_reqwidth()
-        # Keep the star clear of the dark end of the gradient.
-        available = max(1, width - 100 - width // 10)
+        self.itemconfigure(self.lot, text=self.note)
+        note_width = self.bbox(self.lot)[2] - self.bbox(self.lot)[0] if self.note else 0
+        reserved = max([note_width, *(line.winfo_reqwidth() for line in self.prices)]) + 12
+        available = max(1, width - 108 - reserved)
         self.itemconfigure(self.title, width=max(1, available - size - 8))
         _, top, right, bottom = self.bbox(self.title)
         x, y = right + 6, (top + bottom - size) // 2
@@ -120,12 +125,23 @@ class ItemHeading(tk.Canvas):
                 self.coords(slot, 96, bottom + 2)
                 self.itemconfigure(slot, width=available)
                 bottom = self.bbox(slot)[3]
-        height = max(90, bottom + 9)
+        block = sum(line.winfo_reqheight() for line in self.prices) + (19 if self.note else 0)
+        height = max(90, bottom + 9, block + 12)
         if not self.gradient or (width, height) != (self.gradient.width(), self.gradient.height()):
             self.configure(height=height)
             self.gradient = item_gradient(self, width, height)
             self.itemconfigure(self.backdrop, image=self.gradient)
             self.coords(self.art, 48, height // 2)
+        offset = (height - block) // 2
+        for index, line in enumerate(self.prices):
+            left = width - 12 - line.winfo_reqwidth()
+            line.place(x=left, y=offset)
+            line.coords(line.backdrop, -left, -offset)
+            line.itemconfigure(line.backdrop, image=self.gradient)
+            offset += line.winfo_reqheight()
+            if index == 0 and self.note:
+                self.coords(self.lot, width - 12, offset + 9)
+                offset += 19
         self.favorite.place(x=x, y=y)
         self.favorite.coords(self.favorite.backdrop, -x, -y)
         self.favorite.itemconfigure(self.favorite.backdrop, image=self.gradient)
@@ -177,6 +193,34 @@ class FavoriteButton(tk.Canvas):
         self.hint.text = favorite_hint(active) if enabled else ""
         if self.hint.popup:
             self.hint.show()
+
+
+class SheetPrice(tk.Canvas):
+    """Align the background with the heading while keeping a separate price tooltip."""
+    def __init__(self, parent, symbol, title):
+        super().__init__(parent, width=1, height=21, highlightthickness=0)
+        self.hint = ReadingHint(self)
+        self.symbol = symbol
+        self.backdrop = self.create_image(0, 0, anchor="nw")
+        self.caption = self.create_text(1, 10, text=title, anchor="w", fill=colors.MUTED,
+                                        font=("Montserrat Medium", -14))
+        self.value = self.create_text(self.bbox(self.caption)[2] + 7, 10, anchor="w",
+                                      font=("Montserrat SemiBold", -15))
+        self.icon = self.create_image(0, 10, anchor="w")
+        self.displayed_amount = None
+
+    def show(self, amount, *, prefix="", empty=UNKNOWN, signed=False, date=None, style=None):
+        if date != self.hint.date:
+            self.hint.hide()
+            self.hint.date = date
+        self.displayed_amount = amount, prefix, empty, signed, style
+        text = empty if amount is None else prefix + ("+" if signed and amount > 0 else "") + format_amount(amount)
+        color = ttk.Style(self).lookup(style or "ItemMarket.TLabel", "foreground")
+        self.itemconfigure(self.value, text=text, fill=color)
+        right = self.bbox(self.value)[2] + 2
+        self.coords(self.icon, right, 10)
+        self.itemconfigure(self.icon, image=self.symbol if amount is not None else "")
+        self.configure(width=right + (self.symbol.width() if amount is not None else 0))
 
 
 class MoneyLabel(ttk.Label):
@@ -302,7 +346,11 @@ class RowPrices(tk.Canvas):
             self.itemconfigure(text_id, text=text, fill=color, state="normal", font=face)
             self.itemconfigure(image_id, state="normal" if has_value else "hidden")
             symbol_width = self.symbol_width if has_value else 0
-            needed_width = max(needed_width, face.measure(text) + symbol_width + 3)
+            # Reserve room for wider digits when scrolling through proportional figures.
+            span = face.measure(text)
+            if has_value:
+                span = max(span, face.measure("".join("8" if c.isdigit() else c for c in text)))
+            needed_width = max(needed_width, span + symbol_width + 3)
         self.content_width = needed_width
         self.position_amounts()
 
@@ -328,7 +376,7 @@ class RowPrices(tk.Canvas):
             self.hint.show(event)
 
 
-TABLE_ROW_RADIUS = 6
+TABLE_ROW_RADIUS = 10
 
 
 class TableScrollbar(tk.Canvas):
@@ -504,7 +552,7 @@ class ViewportTable(ScrollTable):
         self.offset = 0.0
         self.draw_job = None
         self.dirty = True
-        self.title_font = font.nametofont("TkDefaultFont", root=parent)
+        self.title_font = font.Font(root=parent, family="Montserrat Medium", size=-15)
         family = self.title_font.actual("family")
         self.price_font = font.Font(root=parent, family=family, size=10)
         self.market_font = font.Font(root=parent, family=family, size=11)
@@ -711,8 +759,8 @@ class RowList(ttk.Frame):
         self.offset = 0
         self.pending = False
         self.canvas = tk.Canvas(self, background=colors.SURFACE, highlightthickness=0, takefocus=True)
-        family = font.nametofont("TkDefaultFont", root=parent).actual("family")
-        self.body_font = font.Font(root=parent, family=family, size=10)
+        family = "Montserrat Medium"
+        self.body_font = font.Font(root=parent, family=family, size=-15)
         self.price_font = font.Font(root=parent, family=family, size=10)
         self.market_font = font.Font(root=parent, family=family, size=11)
         self.small_font = font.Font(root=parent, family=family, size=9)

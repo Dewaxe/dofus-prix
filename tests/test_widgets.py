@@ -189,6 +189,12 @@ class ViewportTableTest(unittest.TestCase):
             self.assertEqual([x.displayed_amount[0] for x in app.cost_labels], [31, 21, 89])
             row = app.table.entries[0]
             self.assertEqual(row.price.displayed_amount[0], 21)
+            for cell in (row.icon, row.title, row.required, row.price, row.backdrop, row.checkbox):
+                self.assertEqual(str(cell["cursor"]), "hand2")
+            self.assertEqual(app.heading.winfo_width(), app.comparison.winfo_width())
+            for line in app.heading.prices:
+                self.assertEqual(line.itemcget(line.backdrop, "image"), str(app.heading.gradient))
+                self.assertEqual(line.coords(line.backdrop), [-line.winfo_x(), -line.winfo_y()])
             for _ in range(2):
                 row.price.event_generate("<ButtonPress-1>")
                 row.price.event_generate("<ButtonRelease-1>")
@@ -277,7 +283,8 @@ class ViewportTableTest(unittest.TestCase):
             self.assertLessEqual(help_dialog.panel.winfo_height(), root.winfo_height())
             self.assertLessEqual(help_dialog.panel.winfo_width(), root.winfo_width())
             guide = help_dialog.focus_target
-            self.assertEqual(len(guide.tag_ranges("title")), 10)
+            self.assertEqual(len(guide.tag_ranges("title")), 12)
+            self.assertIn("taxe de remise en vente", guide.get("1.0", "end"))
             guide.yview_moveto(1)
             root.update()
             self.assertEqual(guide.yview()[1], 1)
@@ -302,6 +309,13 @@ class ViewportTableTest(unittest.TestCase):
             root.update()
             app.show_page("Catalogue")
             root.update()
+            app.query.set("Arc")
+            search = app.catalog_search
+            search.event_generate("<Motion>", x=search.winfo_width() - 16, y=16)
+            self.assertEqual(str(search["cursor"]), "hand2")
+            search.event_generate("<Button-1>", x=search.winfo_width() - 16, y=16)
+            self.assertEqual(app.query.get(), "")
+            self.assertEqual(str(search["cursor"]), "")
             app.catalog_search.entry.focus_force()
             root.update()
             for _ in range(12):
@@ -353,6 +367,7 @@ class ViewportTableTest(unittest.TestCase):
                 self.assertEqual(dialog["background"], colors.SUNKEN)
                 self.assertEqual(dialog.winfo_width(), root.winfo_width())
                 self.assertEqual(dialog.winfo_height(), root.winfo_height())
+                self.assertIsNone(dialog._motion_job)
                 if dialog._motion_job:
                     root.after(300, root.quit)
                     root.mainloop()
@@ -409,6 +424,51 @@ class ViewportTableTest(unittest.TestCase):
             self.assertEqual(store.theme_name(), "Wabbit")
             self.assertFalse(errors, errors)
 
+    def test_fast_theme_validation_with_sheet_open(self):
+        from pathlib import Path
+        from unittest.mock import patch
+        from prifus.app import App, Store
+        from prifus.palette import colors
+        from prifus.widgets import ThemePicker
+
+        root = self.create_root(620, 640)
+        store = Store(Path(":memory:"))
+        self.addCleanup(store.close)
+        self.addCleanup(colors.use, colors.name)
+        # Stop periodic UI callbacks before this test's Tcl interpreter is destroyed.
+        def stop_timers():
+            for job in root.tk.splitlist(root.tk.call("after", "info")):
+                script, _ = root.tk.splitlist(root.tk.call("after", "info", job))
+                if str(script).endswith(("apply_icons", "refresh_relative_dates")):
+                    root.after_cancel(job)
+
+        self.addCleanup(stop_timers)
+        store.save_settings("Imagiro", ["Imagiro"], "Brakmar")
+        errors = []
+        root.report_callback_exception = lambda _, error, tb: errors.append(error)
+        with patch.object(App, "run_job"), patch.object(App, "configure_window_header"), patch("prifus.app.Thread"):
+            app = App(root, store, Path("."))
+            app.recipe_for = lambda *_: (1, [("Bois", None, 3)])
+            app.open_item("Arc", None)
+            app.best_check.invoke()
+            root.update()
+            for name in ("Standard", "Bonta", "Emerald Mine", "Brakmar"):
+                app.settings()
+                dialog = root.grab_current()
+                picker = next(w for w in dialog.body.winfo_children() if isinstance(w, ThemePicker))
+                picker.choose("Wabbit")
+                picker.choose(name)
+                save = next(w for w in dialog.actions.winfo_children() if w.text == "VALIDER")
+                save.invoke()
+                save.invoke()
+                self.wait_closed(dialog)
+                root.update()
+                self.assertEqual(store.theme_name(), name)
+                self.assertEqual(app.active_tab, "Fiche")
+                self.assertTrue(app.best.get())
+                self.assertTrue(app.heading.winfo_ismapped())
+                self.assertFalse(errors, errors)
+
     def test_swatch_edges_have_partial_coverage(self):
         from prifus.assets import swatch_pixels
         from prifus.palette import THEMES, channels
@@ -443,7 +503,7 @@ class ViewportTableTest(unittest.TestCase):
                       if not original.transparency_get(x, y)]
             self.assertTrue(all(a == b for a, b in pixels if name == "lecture" or a[0] <= 40))
             if name != "lecture":
-                self.assertIn(tuple(channels(colors.DIM)), [b for _, b in pixels])
+                self.assertIn(tuple(channels(colors.GEAR if name == "parametres" else colors.DIM)), [b for _, b in pixels])
         self.assertEqual(colors.HEADER_EDGE, "#512c32")
         self.assertEqual(colors.PRIMARY_BUTTON_COLORS["hover"][1], "#c48e4e")
         self.assertEqual(colors.PRIMARY_BUTTON_COLORS["pressed"][1], "#e4a55b")
@@ -478,7 +538,7 @@ class ViewportTableTest(unittest.TestCase):
         root = self.create_root(420, 220)
         stars = favorite_stars(root)
         self.assertEqual([star.get(11, 11) for star in stars],
-                         [(30, 29, 30), (36, 35, 36), (255, 210, 148)])
+                         [(36, 35, 36), (43, 42, 43), (255, 210, 148)])
         favorites = set()
         opened = []
 
@@ -527,7 +587,7 @@ class ViewportTableTest(unittest.TestCase):
         app.currency = app.large_currency = tk.PhotoImage(master=root, width=12, height=12)
         app.build_comparison(root)
         app.comparison.pack(fill="both", expand=True)
-        app.item_market.configure(text="12 345 678")
+        app.item_market.show(12345678)
         button = app.favorite_button
         heading = app.heading
         size = button.stars[0].width()

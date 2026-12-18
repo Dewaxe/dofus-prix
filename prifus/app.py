@@ -22,12 +22,12 @@ from .model import (
     LOTS, UNKNOWN, Prices, Quote, Recipe, ServerHasPrices, Store, clean_name, format_amount, key, relative_date,
     total_quote,
 )
-from .motion import animate, release, slide
+from .motion import animate, cancel, slide
 from .overlay import Overlay
 from .scan import combine_readings, reading_parts, scan_frame
 from .palette import colors
 from .theme import configure_theme, dark_caption, dialog_shell, show_dialog
-from .widgets import ReadingHint, ThemePicker, Amount, ItemHeading, MoneyLabel, Row, RowList, RowTitle, ScrollTable, TableScrollbar, ViewportTable
+from .widgets import ReadingHint, ThemePicker, Amount, ItemHeading, MoneyLabel, SheetPrice, Row, RowList, RowTitle, ScrollTable, TableScrollbar, ViewportTable
 from .windows import game_windows, watch
 
 
@@ -344,14 +344,14 @@ class App:
 
     @staticmethod
     def price_switch(parent, variable, command):
-        check = TableCheckbutton(parent, variable=variable, command=command)
+        check = TableCheckbutton(parent, surface=True, variable=variable, command=command)
         check.pack(side="left")
         caption = ttk.Label(parent, text="Afficher les meilleurs prix", style="SurfaceMuted.TLabel", cursor="hand2")
         caption.pack(side="left", padx=5)
         caption.bind("<Button-1>", lambda _: check.invoke())
         for widget in (caption, check):
             widget.hint = ReadingHint(widget, show_date=False)
-            widget.hint.text = "Prix avec achat des meilleurs lots et revente du surplus"
+            widget.hint.text = "Meilleur prix unitaire, avec revente du surplus hors taxe"
         return check
 
     def build_comparison(self, parent):
@@ -365,18 +365,12 @@ class App:
 
         self.comparison = ttk.Frame(parent, style="Surface.TFrame")
         self.comparison.columnconfigure(0, weight=1)
-        overview = ttk.Frame(self.comparison, style="Surface.TFrame", padding=(0, 0, 12, 0))
-        overview.grid(row=0, column=0, sticky="ew")
-        self.heading = ItemHeading(overview, self.toggle_favorite)
+        self.heading = ItemHeading(self.comparison, self.toggle_favorite)
+        self.heading.grid(row=0, column=0, sticky="ew")
         self.favorite_button = self.heading.favorite
-        prices = ttk.Frame(overview, style="Surface.TFrame")
-        prices.pack(side="right", anchor="e", padx=(9, 0))
-        self.item_market = self.price_line(prices, "HDV")
-        self.item_lot_label = ttk.Label(prices, textvariable=self.item_lot, style="Small.TLabel")
-        self.heading.pack(side="left", fill="both", expand=True)
-
-        self.cost_cards = ttk.Frame(prices, style="Surface.TFrame")
-        self.cost_labels = [self.price_line(self.cost_cards, title) for title in ("Craft", "Restant", "Économie")]
+        self.item_market = SheetPrice(self.heading, self.currency, "HDV")
+        self.cost_labels = [SheetPrice(self.heading, self.currency, title) for title in ("Craft", "Restant", "Économie")]
+        self.heading.prices = [self.item_market]
         actions = ttk.Frame(self.comparison, style="Surface.TFrame")
         actions.grid(row=1, column=0, sticky="ew", padx=12, pady=8)
         self.best = tk.BooleanVar(parent)
@@ -581,17 +575,17 @@ class App:
         output, price, full = self.item_costs(name, item_id, item)
         self.show_quote(self.item_market, price, "Item")
         self.item_lot.set(lot_note(price, output) or (f"Pour {output} objets" if output > 1 else ""))
-        self.item_lot_label.pack_forget()
-        if self.item_lot.get():
-            self.item_lot_label.pack(anchor="e")
+        self.heading.note = self.item_lot.get()
         self.update_ingredient_table(self.table, parts)
         if recipe is False:
             caption = ""
-            self.cost_cards.pack_forget()
+            self.heading.prices = [self.item_market]
+            for label in self.cost_labels:
+                label.place_forget()
         else:
             count = len(parts)
             caption = "Recette indisponible" if recipe is None else f"{count} ingrédient" + ("s" if count != 1 else "")
-            self.cost_cards.pack(anchor="e")
+            self.heading.prices = [self.item_market, *self.cost_labels]
             self.update_craft_totals(price, full, recipe, parts)
         self.heading.show(name, " · ".join(metadata), caption)
         if parts:
@@ -612,8 +606,7 @@ class App:
         dates = [date for date in (price.date, full.date) if date]
         value = price.value - full.value if price.value is not None and full.value is not None else None
         style = "Positive" if value and value > 0 else "Negative" if value else "Savings"
-        savings.configure(style=f"{style}.TLabel")
-        savings.show(value, signed=True, date=max(dates, default=None), empty="Incomplet")
+        savings.show(value, style=f"{style}.TLabel", signed=True, date=max(dates, default=None), empty="Incomplet")
 
     def ingredients_cost(self, parts, *, remaining=False, best=False):
         return total_quote(
@@ -672,6 +665,7 @@ class App:
             cell.bind("<Button-1>", lambda _: table.select_part(entry.part[:2])
                       if entry.server == self.server.get() and entry.part else None, add="+")
             if cell not in (entry.field, entry.checkbox):
+                cell.configure(cursor="hand2")
                 cell.bind("<Double-Button-1>", lambda _: self.open_prices(entry.part[:2], entry.icon))
             cell.bind("<Leave>", hover, add="+")
 
@@ -773,6 +767,7 @@ class App:
             item = self.resolve_item(self.name, self.item_id)
             _, price, full = self.item_costs(self.name, self.item_id, item)
             self.update_craft_totals(price, full, True, self.ingredient_parts)
+            self.heading.layout()
         self.refresh_favorites()
 
     def select_ingredient(self, part):
@@ -1286,12 +1281,13 @@ class App:
         content.pack()
         content.pack_propagate(False)
         guide = tk.Text(content, wrap="word", borderwidth=0, highlightthickness=0, cursor="arrow",
-                        background=colors.SURFACE, foreground=colors.MUTED, font=("Open Sans", 10))
+                        background=colors.SURFACE, foreground=colors.TEXT, font=("Montserrat Medium", -14), spacing2=3, padx=8)
         track = TableScrollbar(content, guide.yview_moveto)
         track.pack(side="right", fill="y")
         guide.configure(yscrollcommand=track.set)
         guide.pack(fill="both", expand=True)
-        guide.tag_configure("title", foreground=colors.TEXT, font=("Open Sans", 11, "bold"), spacing1=9, spacing3=3)
+        guide.tag_configure("title", foreground=colors.GOLD, font=("Montserrat Bold", -16), spacing1=12, spacing3=5)
+        guide.tag_configure("accent", foreground=colors.GOLD)
         guide.tag_configure("step", lmargin2=18, spacing3=4)
         guide.tag_configure("bullet", lmargin1=8, lmargin2=24, spacing3=3)
         guide.insert("end", "1. Choisissez un serveur sur lequel enregistrer les prix.\n", "step")
@@ -1314,6 +1310,14 @@ class App:
                 "Cliquez sur « Voir les prix » pour afficher les prix des lots HDV de l’objet en fiche.",
                 "Double-cliquez sur un ingrédient pour afficher les prix de ses lots HDV.",
             )),
+            ("Afficher les meilleurs prix", (
+                "Cochez cette option pour calculer le coût des ingrédients au tarif unitaire le plus bas, "
+                "même si vous devez acheter un lot plus grand.",
+                "Pour 3 ingrédients à 10 kamas l’unité en lot de 10, vous payez 100 kamas. "
+                "Prifus estime le coût à 30 kamas si vous revendez les 7 autres au même prix. "
+                "La taxe de remise en vente n’est pas prise en compte.",
+                "Le réglage de la fiche est indépendant de celui des favoris. Le prix HDV de l’objet reste le montant à payer.",
+            )),
             ("Favoris", (
                 "Ajoutez des objets aux favoris depuis le catalogue ou la fiche d’un objet.",
                 "Un objet exclu reste dans vos favoris. Il ne compte plus dans les totaux et ses ingrédients "
@@ -1327,7 +1331,8 @@ class App:
         for title, tips in sections:
             guide.insert("end", title + "\n", "title")
             for tip in tips:
-                guide.insert("end", "•  " + tip + "\n", "bullet")
+                guide.insert("end", "•  ", ("bullet", "accent"))
+                guide.insert("end", tip + "\n", "bullet")
         guide.configure(state="disabled")
 
         close = GameButton(dialog.actions, "Fermer", dialog.close)
@@ -1349,9 +1354,14 @@ class App:
                               on_dismiss=lambda: self.apply_theme(original))
 
         def preview(name):
-            # The cached background belongs to the previous theme.
-            release(dialog)
+            if dialog.closing:
+                return
+            # Finish the reveal before destroying its origin and the previous focus target.
+            cancel(dialog)
+            dialog.render_motion(1)
+            dialog.previous_focus = None
             self.apply_theme(name)
+            dialog.previous_focus = self.settings_button
             dialog.lift()
             dialog.refresh_colors()
             for group in (server_controls, add_controls, actions):
@@ -1408,6 +1418,8 @@ class App:
             feedback.set("Serveur sélectionné. Validez pour l’utiliser.")
 
         def save():
+            if dialog.closing:
+                return
             try:
                 self.store.save_settings(selected.get(), added.values(), picker.value)
             except (ValueError, sqlite3.Error) as error:

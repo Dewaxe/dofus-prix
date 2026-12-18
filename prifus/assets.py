@@ -65,11 +65,11 @@ def load_icons(root):
         ("craft", (40, (157, 150, 151))),
         ("parametres", (44, (188, 188, 188))),
     ):
-        icons[name] = tinted_icon(root, icons[name], colors.DIM, interior=interior)
+        icons[name] = tinted_icon(root, icons[name], colors.GEAR if name == "parametres" else colors.DIM, interior=interior)
     icons["recherche"] = tinted_icon(root, icons["recherche"], colors.MUTED)
     for name in ("epingle", "reduire", "agrandir", "restaurer", "fermer"):
-        icons[name] = tinted_icon(root, icons[name], colors.TEXT)
-    icons["epingle-active"] = tinted_icon(root, icons["epingle-active"], colors.PRIMARY)
+        icons[name] = tinted_icon(root, icons[name], colors.WINDOW_ICON)
+    icons["epingle-active"] = tinted_icon(root, icons["epingle-active"], colors.GOLD)
     return icons
 
 

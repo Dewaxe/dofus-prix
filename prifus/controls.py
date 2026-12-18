@@ -73,7 +73,7 @@ def button_face(master, width, height, state, palette, *, highlight, inset):
         if y < 3 and state == "pressed":
             color = blend(color, inset, (.18, .09, .04)[y])
         elif y < 2 and state in ("normal", "hover"):
-            color = blend(color, highlight, (.07, .03)[y])
+            color = blend(color, highlight, (.12, .05)[y])
         rgb = bytes.fromhex(color[1:])
         shades = [bytes(max(0, min(255, channel + variation)) for channel in rgb) for variation in (-1, 0, 1)]
         distance = min(y, height - 1 - y)
@@ -176,15 +176,15 @@ class GameButton(tk.Canvas):
         focused = self.enabled and state == "normal" and self.focus_get() == self
         background = self.cget("background")
         surface_key = width, height, self.primary, state, focused, background
+        palette = (colors.PRIMARY_BUTTON_COLORS if self.primary else colors.GRAY_BUTTON_COLORS)[state]
+        _, mid, bottom, edge = palette
         if self.surface_key != surface_key:
-            palette = (colors.PRIMARY_BUTTON_COLORS if self.primary else colors.GRAY_BUTTON_COLORS)[state]
-            _, mid, bottom, edge = palette
-            inset = edge
-            highlight = scale(mid, 1.2)
+            inset = scale(bottom, .7)
+            highlight = edge
             shadow = blend(background, scale(colors.SUNKEN, .5),
                            .38 if state == "pressed" else .56)
-            self.shadow = rounded_image(self, width - 2, height - 3, 4, shadow)
-            edge_bottom = None if self.primary else blend(edge, bottom, .65)
+            self.shadow = rounded_image(self, width, height - 2, 5, shadow)
+            edge_bottom = scale(bottom, .80 if self.primary else .91)
             self.edge = rounded_image(self, width - 2, height - 3, 4, edge, bottom=edge_bottom)
             self.face = button_face(self, width - 4, height - 5, state, palette, highlight=highlight, inset=inset)
             self.halo = None
@@ -196,7 +196,7 @@ class GameButton(tk.Canvas):
         top = 2 if state == "pressed" else 1
         if self.halo is not None:
             self.create_image(0, 0, image=self.halo, anchor="nw")
-        self.create_image(1, 3, image=self.shadow, anchor="nw")
+        self.create_image(0, 2, image=self.shadow, anchor="nw")
         self.create_image(1, top, image=self.edge, anchor="nw")
         self.create_image(2, top + 1, image=self.face, anchor="nw")
 
@@ -204,8 +204,8 @@ class GameButton(tk.Canvas):
         if self.image:
             icon_left = (width - self.font.measure(self.text) - self.icon_space) // 2
             self.create_image(icon_left, y + self.icon_offset, image=self.image, anchor="w")
-        outline = colors.SUNKEN
-        shadow = scale(colors.SUNKEN, .7)
+        outline = scale(mid, .60)
+        shadow = scale(mid, .4)
         text_options = {"text": self.text, "font": self.font}
         self.create_text(x, y + 2, fill=shadow, **text_options)
         for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
@@ -250,14 +250,15 @@ class GameButton(tk.Canvas):
 
 
 class TableCheckbutton(ttk.Checkbutton):
-    def __init__(self, parent, **options):
-        super().__init__(parent, style="TableRow.TCheckbutton", **options)
-        self.bind("<ButtonPress-1>", lambda _: self.configure(style="Pointer.TableRow.TCheckbutton"))
+    def __init__(self, parent, *, surface=False, **options):
+        self.base_style = "Surface.TCheckbutton" if surface else "TableRow.TCheckbutton"
+        super().__init__(parent, style=self.base_style, cursor="hand2", **options)
+        self.bind("<ButtonPress-1>", lambda _: self.configure(style="Pointer." + self.base_style))
         self.bind("<FocusOut>", self.show_keyboard_focus)
         self.bind("<KeyPress>", self.show_keyboard_focus)
 
     def show_keyboard_focus(self, _event):
-        self.configure(style="TableRow.TCheckbutton")
+        self.configure(style=self.base_style)
 
 
 TAB_SPACING = 1.65
@@ -402,6 +403,7 @@ class SearchBox(tk.Canvas):
         self.entry.bind("<Escape>", lambda _: self.clear())
         self.bind("<Configure>", self.draw)
         self.bind("<Button-1>", self.click)
+        self.bind("<Motion>", self.update_cursor)
         self.bind("<Enter>", lambda _: self.set_hover(True))
         self.bind("<Leave>", lambda _: self.set_hover(False))
         trace = self.variable.trace_add("write", self.draw)
@@ -416,6 +418,10 @@ class SearchBox(tk.Canvas):
         self.entry.focus_set()
         return "break"
 
+    def update_cursor(self, event):
+        clear = self.variable.get() and event.x >= self.winfo_width() - 28
+        self.configure(cursor="hand2" if clear else "")
+
     def click(self, event):
         if self.variable.get() and event.x >= self.winfo_width() - 28:
             return self.clear()
@@ -428,7 +434,12 @@ class SearchBox(tk.Canvas):
             return
         focused = self.focus_get() == self.entry
         edge = colors.FOCUS if focused else scale(colors.BORDER, 1.2) if self.hover else colors.BORDER
-        rounded_box(self, 1, 1, width - 1, height - 1, fill=colors.SUNKEN, outline=edge)
+        if not self.variable.get():
+            self.configure(cursor="")
+        self.rim = rounded_image(self, width - 2, height - 2, 7, edge)
+        self.field = rounded_image(self, width - 4, height - 4, 6, colors.SUNKEN)
+        self.create_image(1, 1, anchor="nw", image=self.rim)
+        self.create_image(2, 2, anchor="nw", image=self.field)
         self.create_image(18, height // 2, image=self.icon)
         if self.variable.get():
             x = width - 16

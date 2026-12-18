@@ -16,11 +16,12 @@ def configure_theme(window):
     font.nametofont("TkDefaultFont", root=window).configure(family=family, size=10)
     font.nametofont("TkTextFont", root=window).configure(family=family, size=10)
     style = ttk.Style(window)
-    style.theme_use("clam")
+    if style.theme_use() != "clam":
+        style.theme_use("clam")
     style.configure(".", background=colors.SURFACE, foreground=colors.TEXT, font=(family, 10))
     style.configure("Surface.TFrame", background=colors.SURFACE)
     style.configure("Footer.TFrame", background=colors.BACKGROUND)
-    style.configure("Footer.TLabel", background=colors.BACKGROUND, foreground=colors.MUTED)
+    style.configure("Footer.TLabel", font=("Montserrat Medium", -14), background=colors.BACKGROUND, foreground=colors.MUTED)
     style.configure("Footer.Small.TLabel", background=colors.BACKGROUND)
     style.configure("Inset.TFrame", background=colors.SUNKEN)
     style.configure("Raised.TFrame", background=colors.RAISED)
@@ -29,7 +30,7 @@ def configure_theme(window):
     style.configure("Surface.TLabel", background=colors.SURFACE)
     style.configure("SurfaceMuted.TLabel", background=colors.SURFACE, foreground=colors.MUTED)
     style.configure("InsetMuted.TLabel", background=colors.SUNKEN, foreground=colors.MUTED)
-    style.configure("Heading.TLabel", background=colors.SURFACE, font=(family, 18))
+    style.configure("Heading.TLabel", background=colors.ITEM_BASE, font=("Montserrat ExtraBold", -18))
     style.configure("Section.TLabel", background=colors.SURFACE, font=(family, 11))
     style.configure("EmptyHeading.TLabel", background=colors.SURFACE, font=(family, 15))
     style.configure("AmountLabel.TLabel", background=colors.RAISED, foreground=colors.MUTED, font=(family, 9))
@@ -48,8 +49,8 @@ def configure_theme(window):
         style.configure(f"{role}Market.TLabel", background=background, foreground=colors.TEXT, font=(family, size))
         style.configure(f"{role}Estimate.TLabel", background=background, foreground=colors.MUTED, font=(family, size))
     style.configure("TableRow.TFrame", background=colors.TABLE_ROW)
-    style.configure("TableRow.TLabel", background=colors.TABLE_ROW)
-    style.configure("TableSmall.TLabel", background=colors.TABLE_ROW, foreground=colors.MUTED, font=(family, 9))
+    style.configure("TableRow.TLabel", background=colors.TABLE_ROW, font=("Montserrat Medium", -15))
+    style.configure("TableSmall.TLabel", background=colors.TABLE_ROW, foreground=colors.MUTED, font=("Montserrat Medium", -14))
     for role in ("TableRow.TLabel", "TableSmall.TLabel", "TableRow.TFrame", "RowMarket.TLabel", "RowEstimate.TLabel"):
         style.map(role, background=[("user1", colors.ROW_HOVER)])
     style.configure("TableRow.TCheckbutton", background=colors.TABLE_ROW)
@@ -75,6 +76,12 @@ def configure_theme(window):
                 (indicator, {"side": "left", "sticky": ""}),
             ]}),
         ])
+
+    for prefix in ("", "Pointer."):
+        name = prefix + "Surface.TCheckbutton"
+        style.layout(name, style.layout(prefix + "TableRow.TCheckbutton"))
+        style.configure(name, background=colors.SURFACE)
+        style.map(name, background=[("active", colors.SURFACE)])
 
     selection = "SystemHighlight" if sys.platform == "win32" else "#0078D7"
     style.configure(
