@@ -156,7 +156,8 @@ def item_gradient(master, width, height):
     return tk.PhotoImage(master=master, data=bytes(data), format="PPM")
 
 
-def favorite_stars(master, size=22):
+@cache
+def star_coverage(size):
     # Round the five tips by expanding the inset polygon with a circular brush.
     # Work in the same coordinates for both the catalogue and the item heading.
     points = [(11, 3), (13.3, 8), (18.5, 8), (14.6, 12), (15.5, 17),
@@ -193,6 +194,12 @@ def favorite_stars(master, size=22):
                     elif mask[j][i] or mask[max(0, j - round(2 * zoom))][i]:
                         shadow += 1
             pixels.append((face, shadow))
+
+    return tuple(pixels)
+
+
+def favorite_stars(master, size=22):
+    pixels = star_coverage(size)
 
     def render(color, opacity):
         rows = bytearray()

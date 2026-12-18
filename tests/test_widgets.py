@@ -48,6 +48,7 @@ class ViewportTableTest(unittest.TestCase):
         self.assertTrue(-layer.width < offset < 0)
         slide(pages, "B", "A")
         self.assertEqual(viewport._overlay.offset, offset)
+        self.assertIs(viewport.winfo_children()[-1], pages["A"])
         slide(pages, "A", "C")
         self.assertIsNone(layer.hwnd)
         root.after(500, root.quit)
@@ -470,8 +471,10 @@ class ViewportTableTest(unittest.TestCase):
                 app.settings()
                 dialog = root.grab_current()
                 picker = next(w for w in dialog.body.winfo_children() if isinstance(w, ThemePicker))
+                header = app.header
                 picker.choose("Wabbit")
                 picker.choose(name)
+                self.assertIs(app.header, header)
                 save = next(w for w in dialog.actions.winfo_children() if w.text == "VALIDER")
                 save.invoke()
                 save.invoke()

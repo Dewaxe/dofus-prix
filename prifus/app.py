@@ -22,7 +22,7 @@ from .model import (
     LOTS, UNKNOWN, Prices, Quote, Recipe, ServerHasPrices, Store, clean_name, format_amount, key, relative_date,
     total_quote,
 )
-from .motion import animate, cancel, slide
+from .motion import animate, cancel, reveal_from, slide
 from .overlay import Overlay
 from .scan import combine_readings, reading_parts, scan_frame
 from .palette import colors
@@ -80,7 +80,9 @@ class App:
         root.geometry("1050x780")
         root.minsize(620, 640)
         root.protocol("WM_DELETE_WINDOW", self.close)
-        self.load_theme(store.theme_name())
+        colors.use(store.theme_name())
+        configure_theme(root)
+        self.load_theme_assets()
 
         self.server = tk.StringVar(root, store.active_server())
         self.server_caption = tk.StringVar(root)
@@ -121,7 +123,7 @@ class App:
                 return
         self.root.deiconify()
 
-    def build_layout(self):
+    def build_layout(self, favorite_tab="Liste"):
         self.header = tk.Canvas(self.root, width=1, height=46, background=colors.WINE, highlightthickness=0, borderwidth=0)
         self.header.pack(fill="x")
         self.header_image = None
@@ -177,7 +179,7 @@ class App:
         }
         self.build_comparison(self.pages["Fiche"])
         self.build_catalog(self.pages["Catalogue"])
-        self.build_favorites(self.pages["Favoris"])
+        self.build_favorites(self.pages["Favoris"], favorite_tab)
 
     def draw_header(self, _event=None):
         width, height = self.header.winfo_width(), self.header.winfo_height()
@@ -288,7 +290,7 @@ class App:
         summary.pack(fill="x")
         ttk.Label(summary, textvariable=self.catalog_count, style="Small.TLabel").pack(side="right")
 
-    def build_favorites(self, parent):
+    def build_favorites(self, parent, favorite_tab):
         self.favorite_tabs = Tabs(parent, ("Liste", "Ingrédients"), self.show_favorite_tab)
         self.favorite_tabs.pack(fill="x")
         viewport = ttk.Frame(parent)
@@ -317,7 +319,7 @@ class App:
         self.favorite_empty.pack(side="bottom", anchor="w", pady=6)
         self.favorite_recipe_empty = ttk.Label(recipes, style="SurfaceMuted.TLabel")
         self.favorite_recipe_empty.pack(side="bottom", anchor="w", pady=6)
-        self.show_favorite_tab("Liste")
+        self.show_favorite_tab(favorite_tab)
 
     def show_favorite_tab(self, label):
         if label == self.favorite_tab:
@@ -1209,32 +1211,28 @@ class App:
             self.catalog_list.refresh()
         self.root.after(120, self.apply_icons)
 
-    def load_theme(self, name):
-        colors.use(name)
-        configure_theme(self.root)
+    def load_theme_assets(self):
+        self.layout_theme = colors.name
         self.ui_icons = load_icons(self.root)
         self.stars = favorite_stars(self.root)
         self.currency = self.ui_icons["kamas-compact"]
         self.large_currency = self.ui_icons["kamas"]
 
-    def apply_theme(self, name):
-        if name == colors.name:
-            return
+    def rebuild_layout(self):
         page, favorite = self.active_tab, self.favorite_tab
         best, favorite_best = self.best.get(), self.favorite_best.get()
         selected, offset = self.catalog_list.selected, self.catalog_list.offset
         capture, refresh = self.capture_button.enabled, self.refresh_button.enabled
-        self.root.update_idletasks()
         for widget in self.root.pack_slaves():
             widget.destroy()
         for window, _ in self.prepared.values():
             window.destroy()
         self.prepared.clear()
         self.pending_sheet = None
-        self.load_theme(name)
+        self.load_theme_assets()
         self.queue_preparation()
         self.active_tab = self.favorite_tab = None
-        self.build_layout()
+        self.build_layout(favorite)
         self.best.set(best)
         self.favorite_best.set(favorite_best)
         if self.custom_header:
@@ -1245,7 +1243,6 @@ class App:
         self.capture_button.set_enabled(capture)
         self.refresh_button.set_enabled(refresh)
         self.catalog_list.selected, self.catalog_list.offset = selected, offset
-        self.show_favorite_tab(favorite)
         self.refresh_favorites()
         self.refresh_catalog_view()
         self.show_page(page)
@@ -1369,19 +1366,44 @@ class App:
 
     def build_settings(self):
         original = colors.name
-        dialog = InlineDialog(self.root, "Paramètres",
-                              on_dismiss=lambda: self.apply_theme(original))
+        dialog = InlineDialog(self.root, "Paramètres")
+        pending = None
+        accepted = False
+
+        def rebuild():
+            nonlocal pending
+            pending = None
+            if self.layout_theme != colors.name:
+                self.rebuild_layout()
+                dialog.lift()
+            dialog.previous_focus = self.settings_button
+
+        def before_close():
+            if not dialog.foreground_motion:
+                return
+            if pending:
+                dialog.after_cancel(pending)
+            if not accepted and colors.name != original:
+                colors.use(original)
+                configure_theme(self.root)
+            rebuild()
+            self.root.update_idletasks()
+            dialog.motion = reveal_from(dialog, self.settings_button, foreground=True)
+
+        dialog.foreground_motion = False
+        dialog.before_close = before_close
 
         def preview(name):
+            nonlocal pending
             if dialog.closing:
                 return
             # Finish the reveal before destroying its origin and the previous focus target.
             cancel(dialog)
             dialog.render_motion(1)
             dialog.previous_focus = None
-            self.apply_theme(name)
-            dialog.previous_focus = self.settings_button
-            dialog.lift()
+            dialog.foreground_motion = True
+            colors.use(name)
+            configure_theme(self.root)
             dialog.refresh_colors()
             for group in (server_controls, add_controls, actions):
                 for button in group.winfo_children():
@@ -1389,6 +1411,10 @@ class App:
                         button.configure(background=colors.SURFACE)
                         button.surface_key = None
                         button.draw()
+            # Paint the preview first and coalesce rapid keyboard selections.
+            if pending:
+                dialog.after_cancel(pending)
+            pending = dialog.after_idle(rebuild)
 
         content, actions = dialog.body, dialog.actions
         ttk.Label(content, text="Choix du thème", style="Section.TLabel").pack(anchor="w")
@@ -1437,6 +1463,7 @@ class App:
             feedback.set("Serveur sélectionné. Validez pour l’utiliser.")
 
         def save():
+            nonlocal accepted
             if dialog.closing:
                 return
             try:
@@ -1446,6 +1473,7 @@ class App:
                 return
             if self.server.get() != self.store.active_server():
                 self.server.set(self.store.active_server())
+            accepted = True
             dialog.close()
 
         def delete(name, *, confirmed=False):

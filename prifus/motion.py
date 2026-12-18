@@ -60,14 +60,18 @@ def animate(widget, draw, done=None, duration=.23):
     frame()
 
 
-def reveal_from(dialog, button):
+def reveal_from(dialog, button, *, foreground=False):
     root = dialog.master
     cancel(root)
     x = button.winfo_rootx() - root.winfo_rootx() + button.winfo_width() / 2
     y = button.winfo_rooty() - root.winfo_rooty() + button.winfo_height() / 2
 
-    layer = dialog._overlay = Overlay.capture(root)
-    if layer:
+    layer = dialog._overlay = Overlay.capture(dialog if foreground else root)
+    if layer and foreground:
+        # After a theme rebuild the old background is stale. Animate the
+        # settings snapshot while Tk paints the new page once underneath.
+        clip_view(dialog, (0, 0, 0, 0))
+    elif layer:
         clip_view(dialog)
 
     def reveal(progress):
@@ -77,7 +81,7 @@ def reveal_from(dialog, button):
         if layer and (not layer.hwnd or not layer.aligned()):
             release(dialog)
             layer = None
-        if progress >= 1:
+        if progress >= 1 and not (foreground and layer):
             if layer:
                 layer.hide()
             else:
@@ -90,7 +94,7 @@ def reveal_from(dialog, button):
         radius = round(min(width, height) * (1 - progress) / 2)
         bounds = left, top, left + width, top + height
         if layer:
-            layer.mask(bounds, radius, True)
+            layer.mask(bounds, radius, not foreground)
         else:
             clip_view(dialog, bounds, radius)
 
@@ -165,6 +169,8 @@ def slide(pages, previous, label):
 
         container._motion_job = container.after(1, ready)
         return
+    # On reversal, paint the destination behind the still visible overlay.
+    page.lift()
     scroll_pages(container, layer, page)
 
 
@@ -177,7 +183,6 @@ def scroll_pages(container, layer, page):
         layer.scroll(layer.offset)
 
     def finish():
-        page.lift()
         release(container)
 
     distance = abs(end - start) / layer.width

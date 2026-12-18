@@ -1,4 +1,5 @@
 import tkinter as tk
+from functools import lru_cache
 from math import exp
 from tkinter import font, ttk
 
@@ -262,6 +263,22 @@ class TableCheckbutton(ttk.Checkbutton):
 
 
 TAB_SPACING = 1.65
+
+
+@lru_cache(maxsize=32)
+def tab_glow(line, fraction, broad, narrow, tint):
+    # Four standard deviations cover all visible contributions.
+    gains = [(broad * exp(-.5 * ((x - fraction) / 23) ** 2),
+              narrow * exp(-.5 * ((x - fraction) / 10) ** 2)) for x in range(-92, 93)]
+    rows = []
+    for y in range(line):
+        wide = exp(-(line - 1 - y) / 11)
+        tight = exp(-(line - 1 - y) / 4)
+        rows.append(bytes(round((a * wide + b * tight) * channel)
+                          for a, b in gains for channel in tint))
+    return rows
+
+
 def tab_strip(master, width, height, slots):
     line = height - 3  # The underline overlaps the bottom separator.
     glow_rows = [
@@ -271,26 +288,21 @@ def tab_strip(master, width, height, slots):
     rows = glow_rows + [bytearray(channels(colors.TAB_BOTTOM) * width) for _ in range(2)]
     rows.append(bytearray(channels(colors.BORDER) * width))
 
-    broad_decay = [exp(-(line - 1 - y) / 11) for y in range(line)]
-    narrow_decay = [exp(-(line - 1 - y) / 4) for y in range(line)]
     for state, left, right in slots:
         start, stop = round(left), round(right) - 1
         center = (start + stop - 1) / 2
         if state in colors.TAB_GLOWS:
-            broad, narrow, tint = colors.TAB_GLOWS[state]
-            red, green, blue = tint
-            # At four broad standard deviations the contribution is below 0.02 RGB units.
-            # This span extends independently of the tab's hit area.
-            for x in range(max(0, round(center) - 92), min(width, round(center) + 93)):
-                offset = x - center
-                broad_gain = broad * exp(-.5 * (offset / 23) ** 2)
-                narrow_gain = narrow * exp(-.5 * (offset / 10) ** 2)
-                pixel = x * 3
-                for y, row in enumerate(glow_rows):
-                    strength = broad_gain * broad_decay[y] + narrow_gain * narrow_decay[y]
-                    row[pixel] += round(strength * red)
-                    row[pixel + 1] += round(strength * green)
-                    row[pixel + 2] += round(strength * blue)
+            # Reuse the same gradient when switching tabs or hovering.
+            origin = round(center) - 92
+            first, last = max(0, -origin), min(185, width - origin)
+            if first < last:
+                region = slice((origin + first) * 3, (origin + last) * 3)
+                for row, glow in zip(glow_rows, tab_glow(line, center - round(center), *colors.TAB_GLOWS[state])):
+                    # Channel sums fit in one byte, so adding packed rows
+                    # produces the same RGB values without per-pixel Tk work.
+                    base = int.from_bytes(row[region], "little")
+                    gain = int.from_bytes(glow[first * 3:last * 3], "little")
+                    row[region] = (base + gain).to_bytes((last - first) * 3, "little")
 
         middle, ends = colors.TAB_UNDERLINES[state]
         half_width = max(1, (stop - start - 1) // 2)
@@ -486,6 +498,7 @@ class InlineDialog(tk.Frame):
         super().__init__(root, background=colors.SUNKEN, borderwidth=0, highlightthickness=0)
         self.root = root
         self.on_dismiss = on_dismiss
+        self.before_close = None
         self.panel = ttk.Frame(self, style="Surface.TFrame")
         self.panel.place(relx=.5, rely=.5, anchor="center")
         self.header = DialogHeader(self.panel, title, radius=10, item_header=item_header)
@@ -571,6 +584,8 @@ class InlineDialog(tk.Frame):
         if self.closing:
             return
         self.closing = True
+        if self.before_close:
+            self.before_close()
         if self.motion:
             start = self.progress
             animate(self, lambda t: self.render_motion(start * (1 - t)),
