@@ -263,7 +263,7 @@ class TableCheckbutton(ttk.Checkbutton):
 
 TAB_SPACING = 1.65
 def tab_strip(master, width, height, slots):
-    line = height - 3  # Two underline rows above the shared separator.
+    line = height - 3  # The underline overlaps the bottom separator.
     glow_rows = [
         bytearray(bytes.fromhex(blend(colors.TAB_BACKGROUND, colors.TAB_BOTTOM, y / (line - 1))[1:]) * width)
         for y in range(line)
@@ -298,8 +298,8 @@ def tab_strip(master, width, height, slots):
             ratio = 1 - min(x - start, stop - 1 - x) / half_width
             rgb = bytes.fromhex(blend(middle, ends, ratio)[1:])
             pixel = slice(x * 3, x * 3 + 3)
-            rows[line][pixel] = rgb
             rows[line + 1][pixel] = rgb
+            rows[line + 2][pixel] = channels(colors.TAB_INACTIVE_EDGE) if state == "inactive" else rgb
 
     header = f"P6\n{width} {height}\n255\n".encode("ascii")
     return tk.PhotoImage(master=master, data=header + b"".join(rows), format="ppm")
@@ -436,8 +436,8 @@ class SearchBox(tk.Canvas):
         edge = colors.FOCUS if focused else scale(colors.BORDER, 1.2) if self.hover else colors.BORDER
         if not self.variable.get():
             self.configure(cursor="")
-        self.rim = rounded_image(self, width - 2, height - 2, 7, edge)
-        self.field = rounded_image(self, width - 4, height - 4, 6, colors.SUNKEN)
+        self.rim = rounded_image(self, width - 2, height - 2, 4, edge)
+        self.field = rounded_image(self, width - 4, height - 4, 3, colors.SUNKEN)
         self.create_image(1, 1, anchor="nw", image=self.rim)
         self.create_image(2, 2, anchor="nw", image=self.field)
         self.create_image(18, height // 2, image=self.icon)

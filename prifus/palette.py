@@ -102,9 +102,10 @@ class Palette:
         self.GRAY_BUTTON_COLORS = button_colors(self.CONTROL)
 
         self.TAB_TEXT = {"active": self.GOLD, "inactive": self.MUTED, "hover": self.TEXT}
+        self.TAB_INACTIVE_EDGE = blend(self.TAB_BOTTOM, self.MUTED, .64)
         self.TAB_UNDERLINES = {
             "active": (self.GOLD, blend(self.TAB_BOTTOM, self.GOLD, .24)),
-            "inactive": (self.TAB_TEXT["inactive"],) * 2,
+            "inactive": (blend(self.TAB_BOTTOM, self.MUTED, .50),) * 2,
             "hover": (self.TEXT, self.TEXT),
         }
         self.TAB_GLOWS = {

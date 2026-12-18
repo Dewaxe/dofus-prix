@@ -198,15 +198,17 @@ class FavoriteButton(tk.Canvas):
 class SheetPrice(tk.Canvas):
     """Align the background with the heading while keeping a separate price tooltip."""
     def __init__(self, parent, symbol, title):
-        super().__init__(parent, width=1, height=21, highlightthickness=0)
+        self.face = font.Font(root=parent, family="Open Sans SemiBold", size=-16)
+        height = max(25, self.face.metrics("linespace") + 4, symbol.height() + 4)
+        center = height // 2
+        super().__init__(parent, width=1, height=height, highlightthickness=0)
         self.hint = ReadingHint(self)
         self.symbol = symbol
         self.backdrop = self.create_image(0, 0, anchor="nw")
-        self.caption = self.create_text(1, 10, text=title, anchor="w", fill=colors.MUTED,
+        self.caption = self.create_text(1, center, text=title, anchor="w", fill=colors.MUTED,
                                         font=("Montserrat Medium", -14))
-        self.value = self.create_text(self.bbox(self.caption)[2] + 7, 10, anchor="w",
-                                      font=("Montserrat SemiBold", -15))
-        self.icon = self.create_image(0, 10, anchor="w")
+        self.value = self.create_text(self.bbox(self.caption)[2] + 9, center, anchor="w", font=self.face)
+        self.icon = self.create_image(0, center, anchor="w")
         self.displayed_amount = None
 
     def show(self, amount, *, prefix="", empty=UNKNOWN, signed=False, date=None, style=None):
@@ -218,7 +220,7 @@ class SheetPrice(tk.Canvas):
         color = ttk.Style(self).lookup(style or "ItemMarket.TLabel", "foreground")
         self.itemconfigure(self.value, text=text, fill=color)
         right = self.bbox(self.value)[2] + 2
-        self.coords(self.icon, right, 10)
+        self.coords(self.icon, right, self.winfo_reqheight() // 2)
         self.itemconfigure(self.icon, image=self.symbol if amount is not None else "")
         self.configure(width=right + (self.symbol.width() if amount is not None else 0))
 
@@ -259,7 +261,7 @@ class Amount:
 
 
 class RowTitle(tk.Canvas):
-    def __init__(self, parent, typeface, wrap_limit):
+    def __init__(self, parent, typeface, wrap_limit=None):
         super().__init__(parent, background=colors.TABLE_ROW, highlightthickness=0, width=1, height=1, cursor="hand2")
         self.typeface = typeface
         self.wrap_limit = wrap_limit
@@ -277,7 +279,9 @@ class RowTitle(tk.Canvas):
     def draw(self, event=None):
         if event is not None:
             self.coords(self.text, 0, event.height / 2)
-        width = min(self.wrap_limit, self.winfo_width() - 3)
+        width = self.winfo_width() - 3
+        if self.wrap_limit is not None:
+            width = min(self.wrap_limit, width)
         if width <= 0 or self.displayed_title == (self.caption, width):
             return
         self.displayed_title = self.caption, width
@@ -315,6 +319,7 @@ class RowPrices(tk.Canvas):
         self.fonts = typeface, small_font
         self.line_gap = max(typeface.metrics("linespace"), small_font.metrics("linespace")) + 2
         self.amounts = ()
+        self.tint = None
         self.content_width = 1
         self.lines = tuple(
             (self.create_text(0, 0, font=face, anchor="e", state="hidden"),
@@ -326,11 +331,11 @@ class RowPrices(tk.Canvas):
         self.bind("<Motion>", self.hover)
         self.bind("<Configure>", self.position_amounts)
 
-    def show(self, primary, alternative=None):
+    def show(self, primary, alternative=None, *, tint=None):
         amounts = (primary, alternative) if alternative is not None else (primary,)
-        if amounts == self.amounts:
+        if amounts == self.amounts and self.tint == tint:
             return
-        self.amounts = amounts
+        self.amounts, self.tint = amounts, tint
         self.hint.hide()
         needed_width = 1
         for index, (text_id, image_id) in enumerate(self.lines):
@@ -342,6 +347,8 @@ class RowPrices(tk.Canvas):
             has_value = amount.value is not None
             text = format_amount(amount.value) if has_value else amount.empty
             color = colors.MUTED if index else colors.TEXT if amount.market and has_value else colors.MUTED
+            if not index and has_value and tint:
+                color = tint
             face = self.market_font if not index and amount.market and has_value else self.fonts[index]
             self.itemconfigure(text_id, text=text, fill=color, state="normal", font=face)
             self.itemconfigure(image_id, state="normal" if has_value else "hidden")

@@ -189,6 +189,11 @@ class ViewportTableTest(unittest.TestCase):
             self.assertEqual([x.displayed_amount[0] for x in app.cost_labels], [31, 21, 89])
             row = app.table.entries[0]
             self.assertEqual(row.price.displayed_amount[0], 21)
+            self.assertEqual(row.field["style"], "Stock.TEntry")
+            left, _, width, _ = app.table.body.grid_bbox(2, 0)
+            self.assertAlmostEqual(row.required.winfo_x() + row.required.winfo_width() / 2,
+                                   left + width / 2, delta=1)
+            self.assertGreater(int(row.title.cget("wraplength")), 200)
             for cell in (row.icon, row.title, row.required, row.price, row.backdrop, row.checkbox):
                 self.assertEqual(str(cell["cursor"]), "hand2")
             self.assertEqual(app.heading.winfo_width(), app.comparison.winfo_width())
@@ -223,6 +228,15 @@ class ViewportTableTest(unittest.TestCase):
             app.show_page("Favoris")
             root.update()
             self.assertEqual(app.favorite_craft_total.displayed_amount[0], 101)
+            from prifus.palette import colors
+            from prifus.model import Quote
+            favorite = app.favorite_list.slots[0].controls
+            for hdv, tint in ((Quote(120), None), (Quote(100, True), colors.NEGATIVE),
+                              (Quote(101, True), colors.POSITIVE), (Quote(120, True), colors.POSITIVE),
+                              (Quote(), None)):
+                data = (*favorite.data[:-2], hdv, Quote(101, True))
+                app.render_favorite_row(app.favorite_list, favorite, data)
+                self.assertEqual(favorite.craft.itemcget(favorite.craft.lines[0][0], "fill"), tint or colors.TEXT)
             app.favorite_best.set(True)
             app.refresh_favorites()
             root.update()
@@ -283,7 +297,7 @@ class ViewportTableTest(unittest.TestCase):
             self.assertLessEqual(help_dialog.panel.winfo_height(), root.winfo_height())
             self.assertLessEqual(help_dialog.panel.winfo_width(), root.winfo_width())
             guide = help_dialog.focus_target
-            self.assertEqual(len(guide.tag_ranges("title")), 12)
+            self.assertEqual(len(guide.tag_ranges("title")), 14)
             self.assertIn("taxe de remise en vente", guide.get("1.0", "end"))
             guide.yview_moveto(1)
             root.update()
@@ -494,7 +508,7 @@ class ViewportTableTest(unittest.TestCase):
         self.assertEqual(icons["recherche"].get(5, 5), tuple(channels(colors.MUTED)))
         from prifus.assets import ASSETS
 
-        self.assertEqual(colors.TAB_UNDERLINES["inactive"], (colors.TAB_TEXT["inactive"],) * 2)
+        self.assertLess(channels(colors.TAB_UNDERLINES["inactive"][0]), channels(colors.TAB_INACTIVE_EDGE))
         self.assertEqual(colors.PRIMARY_BUTTON_COLORS["normal"][1], "#a37641")
         for name in ("lecture", "parametres", "craft", "recette"):
             original = tk.PhotoImage(master=root, file=ASSETS / "icons" / f"{name}.png")

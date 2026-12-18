@@ -627,14 +627,18 @@ class App:
         entry = SimpleNamespace(part=None, server=None, state=None, updating=False)
         entry.icon = table.add(ttk.Label(table.body, style="TableRow.TLabel"), row, 0)
         viewport = isinstance(table, ViewportTable)
-        title = (RowTitle(table.body, table.title_font, 200) if viewport else
-                 ttk.Label(table.body, style="TableRow.TLabel", wraplength=200, cursor="hand2"))
-        entry.title = table.add(title, row, 1)
-        entry.required = table.add(ttk.Label(table.body, style="TableSmall.TLabel"), row, 2, "e")
+        if viewport:
+            entry.title = table.add(RowTitle(table.body, table.title_font), row, 1)
+        else:
+            title = ttk.Label(table.body, style="TableRow.TLabel", width=1, anchor="w")
+            title.bind("<Configure>", lambda event: title.configure(wraplength=max(1, event.width - 2)))
+            entry.title = table.add(title, row, 1, "ew")
+        entry.required = table.add(ttk.Label(table.body, style="TableSmall.TLabel"), row, 2, "")
         entry.owned = tk.StringVar(table)
         entry.check = tk.BooleanVar(table)
         entry.field = table.add(ttk.Entry(
-            table.body, width=8, textvariable=entry.owned, validate="key", validatecommand=table.validate_quantity,
+            table.body, style="Stock.TEntry", width=6, justify="center", textvariable=entry.owned,
+            validate="key", validatecommand=table.validate_quantity,
         ), row, 3, "")
         entry.checkbox = table.add(TableCheckbutton(
             table.body, variable=entry.check,
@@ -652,6 +656,7 @@ class App:
         def hover(event):
             active = event.type == tk.EventType.Enter
             color = colors.ROW_HOVER if active else colors.TABLE_ROW
+            entry.field.state(["user1" if active else "!user1"])
             entry.backdrop.row_color = color
             entry.backdrop.itemconfigure("all", fill=color)
             for cell in cells:
@@ -999,7 +1004,11 @@ class App:
         if entry.excluded.get() != skip:
             entry.excluded.set(skip)
         entry.price.show(self.to_amount(price))
-        entry.craft.show(self.to_amount(craft, empty="Sans recette" if recipe is False else "Incomplet"))
+        tint = None
+        if price.market and price.value is not None and craft.value is not None:
+            tint = colors.NEGATIVE if craft.value > price.value else colors.POSITIVE
+        entry.craft.show(self.to_amount(craft, empty="Sans recette" if recipe is False else "Incomplet"),
+                         tint=tint)
         self.paint_favorite_row(entry)
 
     def draw_favorites(self):
@@ -1288,11 +1297,16 @@ class App:
         guide.pack(fill="both", expand=True)
         guide.tag_configure("title", foreground=colors.GOLD, font=("Montserrat Bold", -16), spacing1=12, spacing3=5)
         guide.tag_configure("accent", foreground=colors.GOLD)
-        guide.tag_configure("step", lmargin2=18, spacing3=4)
         guide.tag_configure("bullet", lmargin1=8, lmargin2=24, spacing3=3)
-        guide.insert("end", "1. Choisissez un serveur sur lequel enregistrer les prix.\n", "step")
-        guide.insert("end", "2. Cliquez sur « Démarrer la lecture » avec une fenêtre Dofus ouverte "
-                     "pour lire les prix en jeu.\n", "step")
+        guide.insert("end", "Prifus compare le prix d’achat d’un objet en hôtel de vente au coût de sa "
+                     "fabrication à partir des prix relevés dans Dofus sur votre serveur.\n")
+        guide.insert("end", "Pour commencer\n", "title")
+        for number, step in enumerate((
+            "Choisissez le serveur sur lequel enregistrer les prix.",
+            "Ouvrez Dofus et cliquez sur « Démarrer la lecture » dans Prifus.",
+        ), 1):
+            guide.insert("end", f"{number}.  ", ("bullet", "accent"))
+            guide.insert("end", step + "\n", "bullet")
         line = ttk.Frame(guide, width=width - 24, height=1)
         ttk.Separator(line).place(relwidth=1, relheight=1)
         guide.window_create("end", window=line, pady=5)
@@ -1310,18 +1324,16 @@ class App:
                 "Cliquez sur « Voir les prix » pour afficher les prix des lots HDV de l’objet en fiche.",
                 "Double-cliquez sur un ingrédient pour afficher les prix de ses lots HDV.",
             )),
-            ("Afficher les meilleurs prix", (
-                "Cochez cette option pour calculer le coût des ingrédients au tarif unitaire le plus bas, "
-                "même si vous devez acheter un lot plus grand.",
-                "Pour 3 ingrédients à 10 kamas l’unité en lot de 10, vous payez 100 kamas. "
-                "Prifus estime le coût à 30 kamas si vous revendez les 7 autres au même prix. "
-                "La taxe de remise en vente n’est pas prise en compte.",
-                "Le réglage de la fiche est indépendant de celui des favoris. Le prix HDV de l’objet reste le montant à payer.",
-            )),
             ("Favoris", (
                 "Ajoutez des objets aux favoris depuis le catalogue ou la fiche d’un objet.",
                 "Un objet exclu reste dans vos favoris. Il ne compte plus dans les totaux et ses ingrédients "
                 "ne sont plus comptabilisés dans la liste des ingrédients.",
+            )),
+            ("Afficher les meilleurs prix", (
+                "Cochez cette option pour calculer le coût des ingrédients au tarif unitaire le plus bas, "
+                "même si vous devez acheter un lot plus grand.",
+                "Prifus estime le coût du meilleur lot, avec revente des ingrédients excédentaires, "
+                "sans prise en compte de la taxe de remise en vente.",
             )),
             ("Autres infos", (
                 "Prifus affiche en priorité le prix en HDV. À défaut, il affiche le prix moyen.",

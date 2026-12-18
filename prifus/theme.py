@@ -4,9 +4,36 @@ import tkinter as tk
 from ctypes import wintypes
 from tkinter import font, ttk
 
-from .assets import checkbox_images, register_fonts
+from .assets import checkbox_images, register_fonts, rounded_image
 from .controls import DialogHeader
 from .palette import colors, scale
+
+
+def configure_stock_field(window, style):
+    # Keep the image names registered with ttk when switching themes.
+    faces = []
+    for edge in (colors.BORDER, scale(colors.BORDER, 1.2), colors.FOCUS):
+        face = rounded_image(window, 14, 14, 5, edge)
+        inner = rounded_image(window, 12, 12, 4, colors.SUNKEN)
+        window.tk.call(face, "copy", inner, "-to", 1, 1)
+        faces.append(face)
+    if "Stock.field" not in style.element_names():
+        window.stock_faces = faces
+        normal, hover, focus = faces
+        style.element_create("Stock.field", "image", normal, ("focus", focus), ("active", hover),
+                             border=5, sticky="nswe")
+        style.layout("Stock.TEntry", [
+            ("Stock.field", {"sticky": "nswe", "children": [
+                ("Entry.padding", {"sticky": "nswe", "children": [
+                    ("Entry.textarea", {"sticky": "nswe"}),
+                ]}),
+            ]}),
+        ])
+    else:
+        for target, source in zip(window.stock_faces, faces):
+            window.tk.call(target, "copy", source, "-compositingrule", "set")
+    style.configure("Stock.TEntry", padding=(1, 0), background=colors.TABLE_ROW)
+    style.map("Stock.TEntry", background=[("user1", colors.ROW_HOVER)])
 
 
 def configure_theme(window):
@@ -88,6 +115,7 @@ def configure_theme(window):
         "TEntry", selectbackground=selection, selectforeground=colors.TEXT, background=colors.SUNKEN, fieldbackground=colors.SUNKEN, foreground=colors.TEXT, bordercolor=colors.BORDER,
         lightcolor=colors.SUNKEN, darkcolor=colors.SUNKEN, insertcolor=colors.TEXT, padding=(8, 5),
     )
+    configure_stock_field(window, style)
     style.map("TEntry", bordercolor=[("focus", colors.FOCUS), ("active", scale(colors.BORDER, 1.2))])
     style.configure(
         "TCombobox", background=colors.CONTROL, fieldbackground=colors.CONTROL, foreground=colors.TEXT, bordercolor=colors.BORDER,
