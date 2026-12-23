@@ -40,6 +40,21 @@ class ScanTest(unittest.TestCase):
         self.assertEqual(self.catalog.search("ESSAI bois"), [2])
         self.assertEqual(self.catalog.ingredients, {2})
 
+    def test_catalogue_list_omits_items_unrelated_to_craft(self):
+        catalog = Catalog({
+            "version": "test",
+            "items": [
+                [1, "Fabriqué", 1, "Anneau", 1],
+                [2, "Ingrédient", 1, "Bois", 2],
+                [3, "Hors craft", 1, "Divers", 3],
+            ],
+            "recipes": [[1, 1, [[2, 1]]]],
+        })
+        self.assertEqual(catalog.search(""), [1, 2])
+        self.assertEqual(catalog.craft_scope, frozenset({1, 2}))
+        self.assertIn(3, catalog.items)
+        self.assertNotIn(3, catalog.alphabetical)
+
     def test_reads_market_columns_across_independent_ocr_lines(self):
         result, uncertain = scan_frame(equipment_frame(), self.catalog)
         self.assertEqual(result, (Reading(self.catalog.items[1], 125_000, ((1, 5900), (10, 50_000))),))
@@ -98,6 +113,9 @@ class ScanTest(unittest.TestCase):
     def test_app_saves_confirmed_lot_despite_a_missed_frame_and_unstable_average(self):
         app = App.__new__(App)
         app.catalog = self.catalog
+        app.starting = False
+        app.reader = object()
+        app.reading_progress = Mock()
         app.store = Store(Path(":memory:"))
         self.addCleanup(app.store.db.close)
         app.previous_frames, app.confirmed_frame, app.market_session = deque(maxlen=2), set(), {}

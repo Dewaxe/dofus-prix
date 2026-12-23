@@ -336,7 +336,7 @@ class ViewportTableTest(unittest.TestCase):
         app = App.__new__(App)
         app.catalog = None
         self.assertEqual(app.catalog_badge(), "Catalogue indisponible")
-        app.catalog = SimpleNamespace(version="3.5", recipes=range(1), items=range(12345))
+        app.catalog = SimpleNamespace(version="3.5", recipes=range(1), craft_scope=range(12345))
         self.assertEqual(app.catalog_badge(), "Catalogue 3.5  ·  1 recette  ·  12\u202f345 objets")
 
     def test_settings_apply_all_themes_without_a_server(self):
@@ -740,6 +740,8 @@ class ViewportTableTest(unittest.TestCase):
         root = self.create_root(580, 400)
         configure_theme(root)
         app = App.__new__(App)
+        from prifus.assets import load_icons
+        app.ui_icons = load_icons(root)
         app.item_lot = tk.StringVar(root)
         app.currency = app.large_currency = tk.PhotoImage(master=root, width=12, height=12)
         app.build_comparison(root)
@@ -776,6 +778,111 @@ class ViewportTableTest(unittest.TestCase):
             self.assertEqual(button.coords(button.backdrop), [-button.winfo_x(), -button.winfo_y()])
 
     @unittest.skipUnless(sys.platform == "win32", "Windows app")
+    def test_copy_confirmation_survives_repeated_clicks_and_disappears(self):
+        from unittest.mock import patch
+        from prifus.widgets import show_copy_toast
+
+        root = self.create_root(360, 180)
+        body = tk.Frame(root)
+        body.pack(fill="both", expand=True)
+        root.attributes("-topmost", True)
+        root.update()
+        with patch("prifus.widgets.COPY_TOAST_MS", 150):
+            show_copy_toast(body, 120, 100)
+            previous = root._copy_toast_popup
+            show_copy_toast(body, 150, 100)
+            root.update()
+            self.assertIs(previous, root._copy_toast_popup)
+            toast = root._copy_toast_popup
+            self.assertTrue(toast.winfo_ismapped())
+            self.assertIs(toast.master, root)
+            self.assertEqual(root.tk.call("winfo", "children", root._w)[-1], toast._w)
+            self.assertEqual(toast.winfo_x() + toast.winfo_width() // 2, 150)
+            self.assertEqual(toast.winfo_y() + toast.winfo_height(), 86)
+            label, = toast.winfo_children()
+            self.assertEqual(label.cget("text"), "Copié")
+            self.assertEqual((label.winfo_x(), label.winfo_y()), (1, 1))
+            self.assertEqual(label.winfo_width(), toast.winfo_width() - 2)
+            self.assertEqual(label.winfo_height(), toast.winfo_height() - 2)
+            for i in range(20):
+                last_job = root._copy_toast_job
+                show_copy_toast(body, 120 + i % 3 * 40, 100)
+                root.update()
+                self.assertNotIn(last_job, root.tk.call("after", "info"))
+                self.assertIs(label, root._copy_toast_popup.caption)
+                self.assertTrue(label.winfo_viewable())
+            root.after(300, root.quit)
+            root.mainloop()
+            self.assertFalse(toast.winfo_ismapped())
+            self.assertIsNone(root._copy_toast_job)
+            show_copy_toast(body, 120, 100)
+            root.update()
+            self.assertTrue(label.winfo_viewable())
+            root.after(300, root.quit)
+            root.mainloop()
+
+    def test_catalog_filters_ingredients_and_craftables(self):
+        from pathlib import Path
+        from unittest.mock import patch
+        from prifus.app import App, Store
+        from prifus.catalog import Catalog
+
+        root = self.create_root(650, 520)
+        store = Store(Path(":memory:"))
+        self.addCleanup(store.close)
+        with patch.object(App, "run_job"), patch.object(App, "configure_window_header"), patch("prifus.app.Thread"):
+            with patch.object(App, "apply_icons"), patch.object(App, "refresh_relative_dates"):
+                app = App(root, store, Path("."))
+            app.use_catalog(Catalog({
+                "version": "test",
+                "items": [
+                    (1, "Anneau", 1, "", None),
+                    (2, "Bois", 1, "", None),
+                    (3, "Pierre", 1, "", None),
+                ],
+                "recipes": [(1, 1, [(2, 1), (3, 1)]), (2, 1, [(3, 1)])],
+            }))
+            app.show_page("Catalogue")
+            root.update()
+            self.assertEqual(set(app.catalog_list.rows), {1, 2})
+            app.sync_reading_progress(True)
+            root.update()
+            self.assertTrue(app.reading_progress.winfo_ismapped())
+            app.sync_reading_progress(False)
+            self.assertIsNone(app.reading_progress.job)
+            listing = app.catalog_list
+            self.assertEqual([label for label, _ in listing.columns], ["", "Prix", "Prix du craft", "Favori"])
+            self.assertEqual([label for label, _ in app.catalog_row(2).cells[0]],
+                             ["Ingrédient de recette", "Fabricable"])
+            left, right, top, bottom, name = listing.copy_regions[1]
+            self.assertEqual(left, listing.copy_regions[2][0])
+            with patch("prifus.widgets.copy_item_name") as copy:
+                listing.canvas.event_generate("<Button-1>", x=(left+right)//2, y=(top+bottom)//2)
+                listing.canvas.event_generate("<ButtonRelease-1>", x=(left+right)//2, y=(top+bottom)//2)
+                listing.canvas.event_generate("<Button-1>", x=(left+right)//2, y=(top+bottom)//2)
+                self.assertEqual(copy.call_count, 2)
+                self.assertEqual(copy.call_args.args[1], "Anneau")
+                self.assertIsNone(listing.selected)
+            app.catalog_show_ingredients.set(True)
+            root.update()
+            self.assertEqual(set(app.catalog_list.rows), {1, 2, 3})
+            app.catalog_show_craftable.set(False)
+            root.update()
+            self.assertEqual(set(app.catalog_list.rows), {2, 3})
+
+            app.catalog_show_ingredients.set(False)
+            self.assertFalse(app.catalog_list.rows)
+            app.catalog = None
+            app.catalog_error(ValueError("offline"))
+            self.assertTrue(app.refresh_button.enabled)
+            app.update_catalog()
+            self.assertFalse(app.refresh_button.enabled)
+            app.run_job.call_args.args[2](ValueError("offline"))
+            self.assertTrue(app.refresh_button.enabled)
+            app.reader = object()
+            app.sync_catalog_refresh()
+            self.assertFalse(app.refresh_button.enabled)
+
     def test_favorite_row_selection_open_and_checkbox_focus(self):
         from prifus.app import App
         from prifus.model import Quote
@@ -786,6 +893,8 @@ class ViewportTableTest(unittest.TestCase):
         configure_theme(root)
         app = App.__new__(App)
         app.currency = tk.PhotoImage(master=root, width=12, height=12)
+        from prifus.assets import load_icons
+        app.ui_icons = load_icons(root)
         app.favorite_selection = None
         app.server = tk.StringVar(root, "A")
         app.favorites = {1: ("Cape", False), 2: ("Coiffe", True)}
@@ -798,6 +907,21 @@ class ViewportTableTest(unittest.TestCase):
                         for key, (name, skip) in app.favorites.items()])
         root.update()
         first, second = [slot.controls for slot in table.slots[:2]]
+        first.title.event_generate("<Enter>")
+        first.title.event_generate("<Leave>", x=2, y=2)
+        first.price.event_generate("<Motion>", x=2, y=2)
+        root.update()
+        self.assertTrue(first.hovered)
+        self.assertEqual(first.price["background"], colors.ROW_HOVER)
+        first.title.event_generate("<Leave>", x=-1000, y=-1000)
+        self.assertFalse(first.hovered)
+        from unittest.mock import patch
+        with patch("prifus.widgets.copy_item_name") as copy:
+            first.copy_button.event_generate("<ButtonPress-1>", x=5, y=5)
+            first.copy_button.event_generate("<ButtonRelease-1>", x=5, y=5)
+            self.assertEqual(copy.call_args.args[1], "Cape")
+        self.assertIn("ingrédients", second.hint.text)
+        self.assertIn("totaux", first.hint.text)
         self.assertEqual(first.backdrop["background"], colors.SURFACE)
         self.assertEqual(first.backdrop.type("all"), "polygon")
         first.icon.event_generate("<Button-1>")
@@ -812,11 +936,16 @@ class ViewportTableTest(unittest.TestCase):
         self.assertEqual(opened, [1])
         table.canvas.focus_force()
         root.update()
+        changes = []
+        app.set_favorite = lambda key, name, skip: changes.append((key, skip))
         for entry in (first, second):
             root.focus_get().event_generate("<Tab>")
             root.update()
             self.assertEqual(root.focus_get(), entry.checkbox)
             self.assertEqual(entry.checkbox["style"], "TableRow.TCheckbutton")
+            entry.checkbox.event_generate("<space>")
+            root.update()
+        self.assertEqual(changes, [(1, True), (2, False)])
 
     def test_rapid_scroll_changes_content_without_moving_row_windows(self):
         root = self.create_root(360, 310)

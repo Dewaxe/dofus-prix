@@ -215,8 +215,12 @@ def shared_reading_date(dates):
 
 class Store:
     def __init__(self, path):
-        path.parent.mkdir(parents=True, exist_ok=True)
-        self.db = sqlite3.connect(path)
+        if str(path) != ":memory:":
+            path.parent.mkdir(parents=True, exist_ok=True)
+        self.db = sqlite3.connect(path, timeout=10)
+        self.db.execute("PRAGMA busy_timeout=10000")
+        if str(path) != ":memory:":
+            self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("""
             CREATE TABLE IF NOT EXISTS items (
                 server_key TEXT, item_key TEXT, server TEXT, name TEXT, seen TEXT,

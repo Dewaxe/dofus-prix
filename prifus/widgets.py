@@ -3,9 +3,177 @@ from dataclasses import dataclass
 from tkinter import font, ttk
 
 from .assets import CAPTION_FONT, NOTE_FONT, PRICE_FONT, TABLE_FONT, favorite_stars, item_gradient, rgba_image, swatch_pixels
+from .chrome import clip_view
 from .controls import box_points, rounded_box
 from .model import UNKNOWN, format_amount, relative_date
 from .palette import THEMES, blend, colors
+
+
+COPY_TOAST_MS = 1350
+COPY_NAME_GAP = 10
+COPY_BUTTON_PAD = 3
+
+
+def copy_button_outer(icon):
+    return icon.width() + 2 * COPY_BUTTON_PAD + 4
+
+
+def paint_copy_button(canvas, center_x, center_y, icon, *, row_fill, hovered=False, pressed=False):
+    width = icon.width() + 2 * COPY_BUTTON_PAD + 2
+    height = icon.height() + 2 * COPY_BUTTON_PAD + 2
+    left = center_x - width // 2
+    top = center_y - height // 2
+    fill = blend(row_fill, colors.TEXT, 0.14 if pressed else 0.1 if hovered else 0.05)
+    outline = colors.MUTED if hovered or pressed else colors.BORDER
+    rounded_box(canvas, left, top, left + width, top + height, radius=4, fill=fill, outline=outline,
+                width=1, tags="copy")
+    canvas.create_image(center_x, center_y, image=icon, tags="copy")
+    return left, left + width, top, top + height
+
+
+def show_copy_toast(widget, x=None, y=None):
+    root = widget.winfo_toplevel()
+    job = getattr(root, "_copy_toast_job", None)
+    if job is not None:
+        root.after_cancel(job)
+    # Keep both native windows alive between clicks. Replacing them during a
+    # pending paint can leave the frame visible before its label is drawn.
+    width, height, radius = 78, 34, 5
+    frame = getattr(root, "_copy_toast_popup", None)
+    if frame is None:
+        frame = root._copy_toast_popup = tk.Frame(
+            root, width=width, height=height, takefocus=False,
+        )
+        clip_view(frame, (0, 0, width, height), radius)
+        frame.caption = tk.Label(frame, text="Copié", font=CAPTION_FONT, borderwidth=0,
+                                 highlightthickness=0, takefocus=False)
+        frame.caption.place(x=1, y=1, width=width - 2, height=height - 2)
+        clip_view(frame.caption, (0, 0, width - 2, height - 2), radius - 1)
+    frame.configure(background=blend(colors.SUNKEN, colors.GOLD, 0.62))
+    frame.caption.configure(background=colors.SUNKEN, foreground=colors.TEXT)
+    left = widget.winfo_rootx() - root.winfo_rootx() + (widget.winfo_width() // 2 if x is None else x)
+    top = widget.winfo_rooty() - root.winfo_rooty() + (y or 0) - height - 14
+    if top < 0:
+        top += height + 28
+    frame.place(x=max(0, min(left - width // 2, root.winfo_width() - width)),
+                y=max(0, min(top, root.winfo_height() - height)))
+    root.tk.call("raise", frame._w)
+    frame.update_idletasks()
+
+    def dismiss():
+        frame.place_forget()
+        root._copy_toast_job = None
+
+    root._copy_toast_job = root.after(COPY_TOAST_MS, dismiss)
+
+
+def copy_item_name(widget, text, *, toast_x=None, toast_y=None):
+    if not text:
+        return False
+    widget.clipboard_clear()
+    widget.clipboard_append(text)
+    widget.update_idletasks()
+    show_copy_toast(widget, toast_x, toast_y)
+    return True
+
+
+class CopyNameButton(tk.Canvas):
+    def __init__(self, parent, icon, get_text, *, background=colors.TABLE_ROW):
+        outer = copy_button_outer(icon)
+        super().__init__(parent, width=outer, height=outer, background=background,
+                         highlightthickness=0, cursor="hand2", takefocus=False)
+        self.icon = icon
+        self.get_text = get_text
+        self._background = background
+        self.hover = False
+        self.pressed = False
+        self.bind("<Configure>", self.paint)
+        self.bind("<Enter>", self.enter)
+        self.bind("<Leave>", self.leave)
+        self.bind("<ButtonPress-1>", self.press)
+        self.bind("<ButtonRelease-1>", self.release)
+
+    def enter(self, _event):
+        self.hover = True
+        self.paint()
+
+    def leave(self, _event):
+        self.hover = False
+        self.pressed = False
+        self.paint()
+
+    def press(self, _event):
+        self.pressed = True
+        self.paint()
+
+    def release(self, event):
+        pressed = self.pressed
+        self.pressed = False
+        self.paint()
+        if pressed and 0 <= event.x < self.winfo_width() and 0 <= event.y < self.winfo_height():
+            self.copy(event)
+        return "break"
+
+    def paint(self, _event=None):
+        self.delete("all")
+        width, height = self.winfo_width(), self.winfo_height()
+        if width < 4 or height < 4:
+            return
+        paint_copy_button(self, width // 2, height // 2, self.icon, row_fill=self._background,
+                          hovered=self.hover, pressed=self.pressed)
+
+    def copy(self, event):
+        copy_item_name(self, self.get_text(), toast_x=event.x, toast_y=event.y)
+        return "break"
+
+    def set_background(self, color):
+        if color != self._background:
+            self._background = color
+            self.configure(background=color)
+            self.paint()
+
+
+class ReadingProgress(tk.Canvas):
+    """Indeterminate footer bar while a capture is confirming item identification."""
+
+    def __init__(self, parent, status_label, *, width=76, height=8):
+        self.status_label = status_label
+        super().__init__(parent, width=width, height=height, highlightthickness=0, background=colors.BACKGROUND)
+        self.bar_width = width
+        self.bar_height = height
+        self.phase = 0
+        self.job = None
+
+    def refresh_colors(self):
+        self.configure(background=colors.BACKGROUND)
+        if self.job is not None:
+            self.draw()
+
+    def show(self):
+        if self.job is not None:
+            return
+        self.pack(side="right", padx=(10, 12), before=self.status_label)
+        self.animate()
+
+    def hide(self):
+        if self.job is not None:
+            self.after_cancel(self.job)
+            self.job = None
+        self.pack_forget()
+
+    def animate(self):
+        self.draw()
+        self.phase = (self.phase + 1) % 48
+        self.job = self.after(45, self.animate)
+
+    def draw(self):
+        self.delete("all")
+        width, height = self.bar_width, self.bar_height
+        rounded_box(self, 1, 1, width - 1, height - 1, radius=3, fill=colors.SUNKEN, outline=colors.BORDER)
+        span = max(20, width // 3)
+        travel = width - span - 4
+        left = 2 + round(travel * self.phase / 47)
+        rounded_box(self, left, 2, left + span, height - 2, radius=2, fill=colors.GOLD, outline="")
 
 
 class ReadingHint:
@@ -294,7 +462,7 @@ class RowTitle(tk.Canvas):
     def draw(self, event=None):
         if event is not None:
             self.coords(self.text, 0, event.height / 2)
-        width = self.winfo_width() - 3
+        width = self.winfo_width() - 3 - getattr(self, "copy_room", 0)
         if self.wrap_limit is not None:
             width = min(self.wrap_limit, width)
         if width <= 0 or self.displayed_title == (self.caption, width):
@@ -760,6 +928,11 @@ class ViewportTable(ScrollTable):
         self.dirty = True
         self.queue_draw()
 
+    def destroy(self):
+        if self.draw_job is not None:
+            self.after_cancel(self.draw_job)
+        super().destroy()
+
     def queue_draw(self):
         if self.draw_job is None:
             self.draw_job = self.after_idle(self.draw)
@@ -914,13 +1087,16 @@ class Row:
 class RowList(ttk.Frame):
     """Draw the visible rows only, including when the catalogue has thousands of objects."""
 
-    def __init__(self, parent, columns, render, symbol, *, name_heading="Nom", open_item=None, select_item=None, stars=None, toggle=None):
+    def __init__(self, parent, columns, render, symbol, *, name_heading="Nom", open_item=None, select_item=None, stars=None, toggle=None, copy_icon=None):
         super().__init__(parent, style="Surface.TFrame")
         self.render = render
         self.symbol = symbol
         self.name_heading = name_heading
         self.open_item = open_item
         self.star_radius = stars[0].width() // 2 if stars else 0
+        self.copy_icon = copy_icon
+        self.copy_regions = {}
+        self.copy_hover = None
         self.star_centers = {}
         self.stars = stars
         self.toggle = toggle
@@ -966,6 +1142,7 @@ class RowList(ttk.Frame):
 
     def set_rows(self, rows, *, reset=False):
         self.rows = rows
+        self.copy_hover = None
         if reset:
             self.selected = None
             self.offset = 0
@@ -1008,11 +1185,23 @@ class RowList(ttk.Frame):
                 return self.rows[index]
         return None
 
+    def on_copy(self, x, y):
+        key = self.row_at(y)
+        if key in self.copy_regions:
+            left, right, top, bottom, name = self.copy_regions[key]
+            if left <= x <= right and top <= y <= bottom:
+                return name
+        return None
+
     def on_star(self, x, y):
         center = self.star_centers.get(self.row_at(y))
         return bool(center and max(abs(x - center[0]), abs(y - center[1])) <= self.star_radius)
 
     def move(self, event):
+        copied = self.on_copy(event.x, event.y)
+        if copied != self.copy_hover:
+            self.copy_hover = copied
+            self.refresh()
         if self.toggle and (not self.pointer or self.on_star(*self.pointer) != self.on_star(event.x, event.y)):
             self.refresh()
         self.pointer = event.x, event.y
@@ -1025,6 +1214,7 @@ class RowList(ttk.Frame):
 
     def leave(self, _event):
         self.hover = None
+        self.copy_hover = None
         self.pointer = None
         self.canvas.delete("tooltip")
         self.refresh()
@@ -1033,6 +1223,10 @@ class RowList(ttk.Frame):
         self.canvas.focus_set()
         row = self.row_at(event.y)
         if row is not None:
+            name = self.on_copy(event.x, event.y)
+            if name:
+                copy_item_name(self.canvas, name, toast_x=event.x, toast_y=event.y)
+                return
             if self.on_star(event.x, event.y):
                 self.toggle(row)
                 self.refresh()
@@ -1040,8 +1234,11 @@ class RowList(ttk.Frame):
             self.select(row, notify=True)
 
     def activate(self, event):
-        if event.type != tk.EventType.KeyPress and self.on_star(event.x, event.y):
-            return
+        if event.type != tk.EventType.KeyPress:
+            if self.on_copy(event.x, event.y):
+                return self.click(event)
+            if self.on_star(event.x, event.y):
+                return
         row = self.selected if event.type == tk.EventType.KeyPress else self.row_at(event.y)
         if row is not None and self.open_item:
             self.open_item(row)
@@ -1071,6 +1268,9 @@ class RowList(ttk.Frame):
             return
         dx = event.width - self.drawn_width
         if dx:
+            if self.copy_icon:
+                self.refresh()
+                return
             self.drawn_width = event.width
             self.canvas.move("right", dx, 0)
             limit = event.width - 11 - sum(span for _, span in self.columns)
@@ -1092,8 +1292,12 @@ class RowList(ttk.Frame):
 
     def refresh(self, _event=None):
         if not self.pending:
-            self.pending = True
-            self.after_idle(self.draw)
+            self.pending = self.after_idle(self.draw)
+
+    def destroy(self):
+        if self.pending:
+            self.after_cancel(self.pending)
+        super().destroy()
 
     def fit(self, text, pixels, typeface):
         if typeface.measure(text) <= pixels:
@@ -1113,6 +1317,7 @@ class RowList(ttk.Frame):
             return
         canvas = self.canvas
         canvas.delete("all")
+        self.copy_regions.clear()
         self.star_centers.clear()
         self.badge_regions.clear()
         self.price_regions.clear()
@@ -1125,7 +1330,7 @@ class RowList(ttk.Frame):
         edges = [width - 11]
         for _, column_width in reversed(self.columns):
             edges.append(edges[-1] - column_width)
-        name_limit = edges[-1]
+        name_limit = edges[-1] - (copy_button_outer(self.copy_icon) + COPY_NAME_GAP if self.copy_icon else 0)
         for key in self.rows[start:start + self.visible_count()]:
             row = self.render(key)
             center = y + (self.row_height - 7) // 2
@@ -1137,6 +1342,12 @@ class RowList(ttk.Frame):
                 canvas.create_image(24, center, image=row.icon)
             label = canvas.create_text(47, center, text=self.fit(row.name, name_limit - 56, self.body_font),
                                        anchor="w", fill=colors.TEXT, font=self.body_font)
+            if self.copy_icon:
+                bounds = paint_copy_button(
+                    canvas, edges[-1] - 15, center, self.copy_icon, row_fill=fill,
+                    hovered=key == self.hover and self.copy_hover == row.name,
+                )
+                self.copy_regions[key] = (*bounds, row.name)
             self.names.append((box, label, row.name, y))
             for value, edge, left in zip(row.cells, reversed(edges[:-1]), reversed(edges[1:])):
                 if isinstance(value, Amount):

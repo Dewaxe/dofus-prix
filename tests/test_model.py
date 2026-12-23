@@ -202,6 +202,15 @@ class StoreTest(unittest.TestCase):
             finally:
                 reopened.close()
 
+    def test_file_database_uses_wal(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "historique.sqlite3"
+            store = Store(path)
+            try:
+                self.assertEqual(store.db.execute("PRAGMA journal_mode").fetchone()[0], "wal")
+            finally:
+                store.close()
+
     def test_history_and_recipe_states_survive_reopening(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "historique.sqlite3"
